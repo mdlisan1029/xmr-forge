@@ -31,6 +31,7 @@ internal class AndroidProcessController(context: Context) {
 
     enum class StopResult {
         STOPPED,
+        UNCHANGED,
         NOT_RUNNING,
         STOP_FAILED,
         INTERRUPTED,
@@ -91,8 +92,8 @@ internal class AndroidProcessController(context: Context) {
             val processBuilder = ProcessBuilder(command)
                 .directory(appFilesDir)
                 .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                 .redirectOutput(File("/dev/null"))
+                .redirectError(File("/dev/null"))
             processBuilder.environment().clear()
 
             val started = processBuilder.start()
@@ -111,8 +112,7 @@ internal class AndroidProcessController(context: Context) {
     fun enforceSafetyDecision(decisionCode: Int): StopResult {
         return when (decisionCode) {
             NativeResourceGuard.CONTINUE -> {
-                if (isRunning()) StopResult.NOT_RUNNING /* no stop requested */
-                else StopResult.NOT_RUNNING
+                StopResult.UNCHANGED
             }
             NativeResourceGuard.REDUCE_CPU_LIMIT,
             NativeResourceGuard.REDUCE_CPU_UNAVAILABLE,
