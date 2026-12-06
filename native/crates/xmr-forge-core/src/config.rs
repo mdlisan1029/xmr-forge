@@ -99,13 +99,13 @@ pub fn validate_pool_url(input: &str) -> Result<(), ValidationError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monero_address::tests::make_test_address;
+    use crate::monero_address::test_mainnet_address;
 
     fn valid_config() -> MiningConfig {
         MiningConfig {
             mode: MiningMode::Pool,
             pool_url: Some("stratum+tcp://pool.example:3333".into()),
-            payout_address: make_test_address(MoneroNetwork::Mainnet, 18),
+            payout_address: test_mainnet_address(),
             network: MoneroNetwork::Mainnet,
             limits: ResourceLimits::default(),
             user_consented: true,
