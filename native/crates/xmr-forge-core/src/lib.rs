@@ -6,7 +6,9 @@
 pub mod config;
 pub mod engine;
 pub mod mock;
+pub mod supervisor;
 
 pub use config::{MiningConfig, MiningMode, ResourceLimits, ValidationError};
 pub use engine::{EngineAdapter, EngineError, EngineSnapshot, EngineState};
 pub use mock::MockEngine;
+pub use supervisor::{ArtifactPolicy, ArtifactVerifier, ProcessController, ProcessHandle, ProcessSupervisor, SupervisorError, VerifiedArtifact};
