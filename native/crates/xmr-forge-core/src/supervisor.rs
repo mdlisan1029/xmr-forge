@@ -6,6 +6,7 @@
 
 use crate::config::MiningConfig;
 use crate::engine::EngineError;
+use crate::resource::ResourceDecision;
 
 /// A release identity pinned by the application, not supplied by a remote UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +68,15 @@ pub enum SupervisorError {
     ProcessStartFailed,
     ProcessStatusFailed,
     ProcessStopFailed,
+}
+
+/// Result of applying a resource-safety decision to the supervised process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafetyActionResult {
+    NoProcess,
+    Continued,
+    /// Stopped because verified runtime load reduction is not implemented yet.
+    Stopped,
 }
 
 impl From<SupervisorError> for EngineError {
@@ -145,6 +155,33 @@ impl<V: ArtifactVerifier, P: ProcessController> ProcessSupervisor<V, P> {
             .map_err(|_| SupervisorError::ProcessStopFailed)?;
         self.handle = None;
         Ok(())
+    }
+
+    /// Apply a resource-policy decision fail-closed.
+    ///
+    /// Until a platform controller exposes verified runtime thread control,
+    /// ReduceLoad terminates the miner rather than treating XMRig's CPU hint
+    /// as a hard cap. Stop also terminates and reaps through ProcessController.
+    pub fn enforce_resource_decision(
+        &mut self,
+        decision: ResourceDecision,
+    ) -> Result<SafetyActionResult, SupervisorError> {
+        match decision {
+            ResourceDecision::Continue => {
+                if self.is_active()? {
+                    Ok(SafetyActionResult::Continued)
+                } else {
+                    Ok(SafetyActionResult::NoProcess)
+                }
+            }
+            ResourceDecision::ReduceLoad(_) | ResourceDecision::Stop(_) => {
+                if self.handle.is_none() {
+                    return Ok(SafetyActionResult::NoProcess);
+                }
+                self.stop()?;
+                Ok(SafetyActionResult::Stopped)
+            }
+        }
     }
 
     pub fn into_parts(self) -> (V, P) {
