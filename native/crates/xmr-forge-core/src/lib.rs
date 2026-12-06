@@ -18,5 +18,5 @@ pub use config::{validate_pool_url, MiningConfig, MiningMode, ResourceLimits, Va
 pub use monero_address::MoneroNetwork;
 pub use engine::{EngineAdapter, EngineError, EngineSnapshot, EngineState};
 pub use mock::MockEngine;
-pub use native_process::NativeProcessController;\npub use resource::{CpuLimitExceededOrTelemetryMissing, ResourceDecision, ResourceGuard, ResourceSample, ResourceStopReason, ThermalStatus};
+pub use native_process::NativeProcessController;\npub use resource::{ResourceReductionReason, ResourceDecision, ResourceGuard, ResourceSample, ResourceStopReason, ThermalStatus};
 pub use supervisor::{ArtifactPolicy, ArtifactVerifier, ProcessController, ProcessHandle, ProcessSupervisor, SupervisorError, VerifiedArtifact};
