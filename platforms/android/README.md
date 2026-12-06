@@ -1,23 +1,33 @@
 # Android platform adapter
 
-## Current source foundation
+## Android app foundation
 
+This directory now contains a minimal Android Gradle application:
+
+- Android Gradle Plugin 8.13.2, Gradle 8.13, Kotlin 2.2.20, JDK 17.
+- Compile/target SDK 35; minimum SDK 26 (Android 8.0).
+- `app/src/main/AndroidManifest.xml` declares the launcher activity and a non-exported foreground service.
+- `MainActivity.kt` provides a minimal launcher with explicit prepare/stop controls.
 - `AndroidResourceTelemetry.kt` reads Android OS thermal status on Android 10 (API 29)+ and aggregate system CPU counters from `/proc/stat`.
 - `AndroidMiningService.kt` is a foreground-service lifecycle/notification skeleton. It samples telemetry every 2 seconds and offers a notification stop action.
-- The service intentionally does **not** launch a miner. Its status says that the engine is not connected.
 
-## Service integration requirements
+The service intentionally does **not** launch a miner. Its status says that the engine is not connected.
 
-1. Add both Kotlin files to a real Android Gradle application module.
-2. Declare the service in that app's manifest with `android:exported="false"`.
-3. Select and declare a foreground-service type and permissions that are valid for the app's target SDK and distribution channel. Do not copy a generic `dataSync` type for continuous CPU mining. Android 14+ requires an appropriate declared type; special-use declarations have additional platform/policy requirements. Review current Android documentation and store policy before release.
-4. Call `AndroidMiningService.prepareFromUserAction(activity)` only from a visible UI action after clearly explaining that this prepares a service and does not start mining.
-5. Request notification permission where required (Android 13+). Handle foreground-service start restrictions and failures.
-6. Add an explicit UI stop path that sends `ACTION_STOP` to the service.
+## Foreground-service type and distribution caveat
+
+The prototype declares Android 14+ `specialUse` with a descriptive manifest property because the current service has no matching purpose-built type. Android documentation says special-use declarations are reviewed in Google Play Console. This declaration is not an assurance of Play approval. Reassess the service type and current distribution policy before release; do not mislabel CPU mining as `dataSync`, `mediaPlayback`, or another unrelated type.
+
+## Integration requirements
+
+1. Build using JDK 17 and Gradle 8.13, or open this project directory in a compatible Android Studio.
+2. Call `AndroidMiningService.prepareFromUserAction(activity)` only from a visible UI action after explaining that this prepares telemetry and a notification; it does not start mining.
+3. The prototype requires notification permission on Android 13+ before starting the service.
+4. Handle Android foreground-service start restrictions and failures on real devices.
+5. Revisit the special-use declaration and Play policy before any store submission.
 
 ## Safety and integration contract
 
-- This service is not mining consent. The native core must still validate a separate explicit, per-session mining consent and all configuration before any engine start.
+- This service is not mining consent. The native core must still validate separate explicit per-session mining consent and all configuration before any engine start.
 - No JNI bridge, Rust resource-guard call, miner process, pool connection, payout, or earnings calculation is wired into this service.
 - Convert `AndroidResourceSample` to Rust `ResourceSample` only through a reviewed JNI boundary. On `ReduceLoad`, lower actual worker count and verify; an XMRig CPU thread hint is not a hard CPU percentage cap. On `Stop`, terminate the engine.
 - Call `close()` on telemetry when the service is destroyed. The service already does this.
@@ -26,4 +36,4 @@
 
 ## Verification status
 
-Source files have been added, but this directory is not yet a complete Gradle application: no Android manifest, Gradle wrapper, app build configuration, or SDK/NDK setup exists here. Kotlin compilation and physical-device testing have not been performed. Do not distribute an APK based on this source alone.
+An Android Gradle module and CI build job are configured. The first CI run must still pass before claiming compilation success. Physical-device testing, JNI integration, and APK signing/release configuration remain pending.
