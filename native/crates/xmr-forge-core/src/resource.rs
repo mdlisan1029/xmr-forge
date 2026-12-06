@@ -89,7 +89,7 @@ impl ResourceGuard {
 
         let Some(cpu) = sample.cpu_percent else {
             return ResourceDecision::ReduceLoad(
-                CpuLimitExceededOrTelemetryMissing::CpuTelemetryUnavailable,
+                ResourceReductionReason::CpuTelemetryUnavailable,
             );
         };
 
@@ -99,7 +99,7 @@ impl ResourceGuard {
 
         if cpu > f32::from(limits.max_cpu_percent) {
             return ResourceDecision::ReduceLoad(
-                CpuLimitExceededOrTelemetryMissing::CpuLimitExceeded,
+                ResourceReductionReason::CpuLimitExceeded,
             );
         }
 
@@ -135,7 +135,7 @@ mod tests {
     fn requests_load_reduction_above_cpu_limit() {
         assert_eq!(
             ResourceGuard::evaluate(&limits(), sample(Some(51.0), ThermalStatus::Normal)),
-            ResourceDecision::ReduceLoad(CpuLimitExceededOrTelemetryMissing::CpuLimitExceeded)
+            ResourceDecision::ReduceLoad(ResourceReductionReason::CpuLimitExceeded)
         );
     }
 
@@ -143,7 +143,7 @@ mod tests {
     fn requests_load_reduction_when_cpu_telemetry_is_missing() {
         assert_eq!(
             ResourceGuard::evaluate(&limits(), sample(None, ThermalStatus::Normal)),
-            ResourceDecision::ReduceLoad(CpuLimitExceededOrTelemetryMissing::CpuTelemetryUnavailable)
+            ResourceDecision::ReduceLoad(ResourceReductionReason::CpuTelemetryUnavailable)
         );
     }
 
@@ -151,7 +151,7 @@ mod tests {
     fn serious_thermal_state_requests_load_reduction() {
         assert_eq!(
             ResourceGuard::evaluate(&limits(), sample(Some(20.0), ThermalStatus::Serious)),
-            ResourceDecision::ReduceLoad(CpuLimitExceededOrTelemetryMissing::CpuLimitExceeded)
+            ResourceDecision::ReduceLoad(ResourceReductionReason::CpuLimitExceeded)
         );
     }
 
