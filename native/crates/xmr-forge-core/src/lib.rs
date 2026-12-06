@@ -1,0 +1,10 @@
+//! Platform-independent safety and lifecycle contracts for XMR Forge.
+//!
+//! This crate deliberately does not bundle or launch a miner yet. Platform
+//! adapters must implement EngineAdapter and enforce these validated settings.
+
+pub mod config;
+pub mod engine;
+
+pub use config::{MiningConfig, MiningMode, ResourceLimits, ValidationError};
+pub use engine::{EngineAdapter, EngineError, EngineSnapshot, EngineState};
