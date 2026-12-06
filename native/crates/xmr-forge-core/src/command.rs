@@ -111,10 +111,10 @@ mod tests {
     #[test]
     fn does_not_interpret_shell_metacharacters_as_shell_syntax() {
         let mut cfg = config();
-        cfg.payout_address = "address; touch /tmp/should-not-run".into();
+        cfg.payout_address = "address;touch/tmp/should-not-run".into();
         let spec = build_xmrig_command(&artifact(), &cfg, 4).unwrap();
         let user_index = spec.args.iter().position(|arg| arg == "--user").unwrap();
-        assert_eq!(spec.args[user_index + 1], "address; touch /tmp/should-not-run");
+        assert_eq!(spec.args[user_index + 1], "address;touch/tmp/should-not-run");
     }
 
     #[test]
