@@ -1,17 +1,23 @@
 //! Direct OS process adapter for desktop builds.
 //!
 //! The executable is launched with std::process::Command and an argv vector;
-//! no shell is involved. This first adapter provides deterministic process
-//! ownership and stop semantics. Hard CPU quotas, OS job/cgroup limits, and
-//! graceful signal delivery are platform-specific follow-up work.
+//! no shell is involved. Unix builds request graceful SIGINT shutdown first,
+//! then force-kill after a bounded grace period. Windows currently uses
+//! std::process::Child::kill because CTRL_BREAK requires a console/process-group
+//! strategy that is not yet implemented.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::command::build_xmrig_command;
 use crate::config::MiningConfig;
 use crate::supervisor::{ProcessController, ProcessHandle, SupervisorError, VerifiedArtifact};
+
+const GRACEFUL_STOP_TIMEOUT: Duration = Duration::from_secs(2);
+const STOP_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[derive(Default)]
 pub struct NativeProcessController {
@@ -35,6 +41,50 @@ impl NativeProcessController {
             Ok(None) => Ok(true),
             Err(_) => Err(SupervisorError::ProcessStatusFailed),
         }
+    }
+
+    fn force_stop(child: &mut Child) -> Result<(), SupervisorError> {
+        match child.try_wait() {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => {
+                child.kill().map_err(|_| SupervisorError::ProcessStopFailed)?;
+                child.wait().map_err(|_| SupervisorError::ProcessStopFailed)?;
+                Ok(())
+            }
+            Err(_) => Err(SupervisorError::ProcessStopFailed),
+        }
+    }
+
+    #[cfg(unix)]
+    fn graceful_stop(child: &mut Child) -> Result<(), SupervisorError> {
+        use std::os::unix::process::ExitStatusExt;
+
+        let pid = child.id() as libc::pid_t;
+        // SAFETY: pid is obtained from the live Child owned by this controller.
+        // SIGINT is sent only to that direct child process, never to a process group.
+        let signal_result = unsafe { libc::kill(pid, libc::SIGINT) };
+        if signal_result != 0 {
+            return Self::force_stop(child);
+        }
+
+        let deadline = Instant::now() + GRACEFUL_STOP_TIMEOUT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let _signal = status.signal();
+                    return Ok(());
+                }
+                Ok(None) if Instant::now() < deadline => thread::sleep(STOP_POLL_INTERVAL),
+                Ok(None) => return Self::force_stop(child),
+                Err(_) => return Err(SupervisorError::ProcessStopFailed),
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn graceful_stop(child: &mut Child) -> Result<(), SupervisorError> {
+        // Windows graceful CTRL_BREAK/Job Object handling is not implemented yet.
+        Self::force_stop(child)
     }
 }
 
@@ -87,11 +137,7 @@ impl ProcessController for NativeProcessController {
 
         match child.try_wait() {
             Ok(Some(_status)) => Ok(()),
-            Ok(None) => {
-                child.kill().map_err(|_| SupervisorError::ProcessStopFailed)?;
-                child.wait().map_err(|_| SupervisorError::ProcessStopFailed)?;
-                Ok(())
-            }
+            Ok(None) => Self::graceful_stop(&mut child),
             Err(_) => Err(SupervisorError::ProcessStopFailed),
         }
     }
@@ -105,5 +151,11 @@ mod tests {
     fn controller_starts_with_no_owned_children() {
         let controller = NativeProcessController::new();
         assert!(controller.children.is_empty());
+    }
+
+    #[test]
+    fn stop_timeout_is_bounded() {
+        assert!(GRACEFUL_STOP_TIMEOUT <= Duration::from_secs(5));
+        assert!(STOP_POLL_INTERVAL < GRACEFUL_STOP_TIMEOUT);
     }
 }
