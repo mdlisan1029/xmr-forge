@@ -13,16 +13,22 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Lifecycle/notification foundation only.
+ * Lifecycle/notification foundation with fail-closed process supervision.
  *
- * This service deliberately does not start a miner. The native engine, JNI
- * resource guard, and a validated per-session mining-consent flow are not
- * integrated yet. Do not describe this state as mining.
+ * No mining binary is bundled or started. There is no mining-consent flow or
+ * engine adapter yet. The process controller is only given authority to stop
+ * a child process; no service action currently starts one.
  */
 class AndroidMiningService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private val safetyExecutor = Executors.newSingleThreadExecutor()
+    private val enforcementPending = AtomicBoolean(false)
+    private val processController by lazy { AndroidProcessController(applicationContext) }
+
     private var telemetry: AndroidResourceTelemetry? = null
     private var serviceStarted = false
 
@@ -35,10 +41,11 @@ class AndroidMiningService : Service() {
                 String.format(Locale.US, "%.0f%%", it)
             } ?: "unavailable"
             val thermalText = sample?.thermalStatus?.name ?: "Unknown"
-            // 80% is a temporary policy value until persisted user settings
-            // are connected. This only evaluates policy; it does not throttle
-            // the OS or control a miner (no miner is integrated yet).
+            // Temporary policy value; persisted user settings are not connected.
+            // Policy evaluation is native; process enforcement runs off the main thread.
             val safetyDecision = NativeResourceGuard.evaluate(sample, 80)
+
+            enforceSafetyDecision(safetyDecision)
 
             updateNotification(
                 "Service ready · engine not connected",
@@ -59,7 +66,7 @@ class AndroidMiningService : Service() {
             }
 
             ACTION_PREPARE -> {
-                // Called only after a visible UI confirmation. This is NOT
+                // This visible-user action prepares telemetry only. It is NOT
                 // mining consent and never authorizes an engine start.
                 if (!intent.getBooleanExtra(EXTRA_USER_CONFIRMED_SERVICE, false)) {
                     stopSelf(startId)
@@ -73,6 +80,28 @@ class AndroidMiningService : Service() {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
+        }
+    }
+
+    private fun enforceSafetyDecision(decision: Int) {
+        if (!enforcementPending.compareAndSet(false, true)) return
+
+        try {
+            safetyExecutor.execute {
+                val result = processController.enforceSafetyDecision(decision)
+                handler.post {
+                    enforcementPending.set(false)
+                    if (!serviceStarted || decision == NativeResourceGuard.CONTINUE) return@post
+
+                    updateNotification(
+                        "Safety guard · process enforcement",
+                        NativeResourceGuard.describe(decision) + " · Process: " + result.name
+                    )
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            enforcementPending.set(false)
+            // Executor shutdown is fail-closed: do not start or authorize mining.
         }
     }
 
@@ -149,12 +178,31 @@ class AndroidMiningService : Service() {
     }
 
     private fun stopServiceSafely() {
+        if (!serviceStarted) {
+            stopSelf()
+            return
+        }
+
         serviceStarted = false
         handler.removeCallbacks(sampleTask)
         telemetry?.close()
         telemetry = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+
+        // Keep the foreground service alive until the child-process stop attempt
+        // completes. The controller waits/reaps and escalates to force-kill.
+        try {
+            safetyExecutor.execute {
+                processController.stop()
+                handler.post {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // If enforcement cannot be scheduled, do not report a successful stop.
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
@@ -162,6 +210,9 @@ class AndroidMiningService : Service() {
         handler.removeCallbacks(sampleTask)
         telemetry?.close()
         telemetry = null
+        // Defensive final cleanup; no process is expected in this prototype.
+        processController.stop()
+        safetyExecutor.shutdownNow()
         super.onDestroy()
     }
 
