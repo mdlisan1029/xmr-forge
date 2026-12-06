@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -78,7 +79,15 @@ class AndroidMiningService : Service() {
             "Service ready · engine not connected",
             "No mining process is running."
         )
-        startForeground(NOTIFICATION_ID, initial)
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                NOTIFICATION_ID,
+                initial,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, initial)
+        }
 
         serviceStarted = true
         telemetry = AndroidResourceTelemetry(applicationContext)
@@ -163,7 +172,7 @@ class AndroidMiningService : Service() {
 
         /**
          * Invoke from a visible Activity only after explaining that this
-         * prepares telemetry/notification lifecycle; it does not mine.
+         * prepares telemetry/notification lifecycle; it does not start mining.
          */
         fun prepareFromUserAction(context: Context) {
             val intent = Intent(context, AndroidMiningService::class.java).apply {
