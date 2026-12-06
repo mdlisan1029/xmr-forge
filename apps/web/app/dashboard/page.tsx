@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, AudioLines, Battery, Cpu, Gauge, HardDrive, Pause, Play, Radio, ShieldCheck, Volume2, VolumeX, Wallet } from "lucide-react";
+import { Activity, Battery, Cpu, Gauge, HardDrive, Pause, Play, Radio, ShieldCheck, Volume2, VolumeX, Wallet } from "lucide-react";
 
 export default function DashboardPage() {
   const [sound, setSound] = useState(false);
