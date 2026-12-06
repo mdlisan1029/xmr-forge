@@ -35,10 +35,15 @@ class AndroidMiningService : Service() {
                 String.format(Locale.US, "%.0f%%", it)
             } ?: "unavailable"
             val thermalText = sample?.thermalStatus?.name ?: "Unknown"
+            // 80% is a temporary policy value until persisted user settings
+            // are connected. This only evaluates policy; it does not throttle
+            // the OS or control a miner (no miner is integrated yet).
+            val safetyDecision = NativeResourceGuard.evaluate(sample, 80)
 
             updateNotification(
                 "Service ready · engine not connected",
-                "System CPU: $cpuText · Thermal: $thermalText"
+                "System CPU: $cpuText · Thermal: $thermalText · " +
+                    NativeResourceGuard.describe(safetyDecision)
             )
             handler.postDelayed(this, SAMPLE_INTERVAL_MS)
         }
