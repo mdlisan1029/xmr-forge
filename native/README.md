@@ -9,7 +9,7 @@ This workspace contains the platform-independent Rust core for XMR Forge.
 - Validates Monero Base58 block decoding, Keccak-256 checksum, standard/integrated/subaddress payload lengths, and Mainnet/Testnet/Stagenet address prefixes before accepting a payout address.
 - Validates pool endpoints as explicit `stratum+tcp://` or `stratum+ssl://` URLs with a hostname and port; credentials, paths, query strings, and fragments are rejected.
 - Requires a CPU preference between 10% and 100%.
-- Makes thermal protection mandatory.
+- Makes thermal protection mandatory.\n- Adds a platform-neutral resource policy that evaluates real CPU telemetry and OS/hardware thermal states; critical/shutdown states stop mining, serious states request load reduction, and unavailable thermal telemetry fails closed. The policy is pure and tested; platform sensor adapters and actual load enforcement are not implemented yet.
 - Accepts only a public payout address; private keys and seed phrases are out of scope.
 - Defines a platform adapter contract for engine status, start, and stop.
 - Adds a generic process-supervision boundary that requires pinned artifact identity verification before launch, tracks process handles, detects exits, and delegates termination to a platform backend.
@@ -20,7 +20,7 @@ This workspace contains the platform-independent Rust core for XMR Forge.
 
 ## Not implemented yet
 
-The address validator checks encoding, checksum, format, and network prefix; it does not prove ownership or whether an address is spendable. There is no bundled XMRig binary, Android foreground service, Tauri desktop shell, pool connection, or P2Pool node integration. The process controller is a low-level building block; it is not yet wired to a user-facing engine or shipped app. XMRig's CPU-thread hint is advisory, not a hard CPU percentage cap. Exact thread count is passed separately, while hard CPU quotas and thermal enforcement remain platform-adapter work. The controller clears inherited environment variables and redirects standard streams to null; production packaging must test any required shared-library/runtime dependencies.
+The address validator checks encoding, checksum, format, and network prefix; it does not prove ownership or whether an address is spendable. There is no bundled XMRig binary, Android foreground service, Tauri desktop shell, pool connection, or P2Pool node integration. The process controller is a low-level building block; it is not yet wired to a user-facing engine or shipped app. XMRig's CPU-thread hint is advisory, not a hard CPU percentage cap. Exact thread count is passed separately, while hard CPU quotas and actual thermal enforcement remain platform-adapter work. The new resource policy only evaluates telemetry supplied by an adapter; it does not read sensors or control miner threads itself. The controller clears inherited environment variables and redirects standard streams to null; production packaging must test any required shared-library/runtime dependencies.
 
 ## Test
 
