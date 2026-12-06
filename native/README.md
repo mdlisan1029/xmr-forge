@@ -9,7 +9,8 @@ This workspace contains the platform-independent Rust core for XMR Forge.
 - Validates Monero Base58 block decoding, Keccak-256 checksum, standard/integrated/subaddress payload lengths, and Mainnet/Testnet/Stagenet address prefixes before accepting a payout address.
 - Validates pool endpoints as explicit `stratum+tcp://` or `stratum+ssl://` URLs with a hostname and port; credentials, paths, query strings, and fragments are rejected.
 - Requires a CPU preference between 10% and 100%.
-- Makes thermal protection mandatory.\n- Adds a platform-neutral resource policy that evaluates real CPU telemetry and OS/hardware thermal states; critical/shutdown states stop mining, serious states request load reduction, and unavailable thermal telemetry fails closed. The policy is pure and tested; platform sensor adapters and actual load enforcement are not implemented yet.
+- Makes thermal protection mandatory.
+- Adds a platform-neutral resource policy that evaluates real CPU telemetry and OS/hardware thermal states; critical/shutdown states stop mining, serious states request load reduction, and unavailable thermal telemetry fails closed. The policy is pure and tested; platform sensor adapters and actual load enforcement are not implemented yet.
 - Accepts only a public payout address; private keys and seed phrases are out of scope.
 - Defines a platform adapter contract for engine status, start, and stop.
 - Adds a generic process-supervision boundary that requires pinned artifact identity verification before launch, tracks process handles, detects exits, and delegates termination to a platform backend.
