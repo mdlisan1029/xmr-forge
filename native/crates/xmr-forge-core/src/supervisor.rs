@@ -57,6 +57,7 @@ pub trait ProcessController {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SupervisorError {
     InvalidArtifactPolicy,
+    InvalidConfiguration,
     ArtifactVerificationFailed,
     ArtifactIdentityMismatch,
     InvalidExecutablePath,
@@ -70,6 +71,7 @@ pub enum SupervisorError {
 impl From<SupervisorError> for EngineError {
     fn from(error: SupervisorError) -> Self {
         match error {
+            SupervisorError::InvalidConfiguration => EngineError::InvalidConfiguration,
             SupervisorError::ProcessAlreadyRunning => EngineError::AlreadyRunning,
             SupervisorError::ProcessNotRunning => EngineError::NotRunning,
             SupervisorError::ProcessStartFailed => EngineError::StartupFailed,
@@ -110,7 +112,7 @@ impl<V: ArtifactVerifier, P: ProcessController> ProcessSupervisor<V, P> {
         config: &MiningConfig,
         logical_cores: u16,
     ) -> Result<(), SupervisorError> {
-        config.validate(logical_cores).map_err(|_| SupervisorError::ProcessStartFailed)?;
+        config.validate(logical_cores).map_err(|_| SupervisorError::InvalidConfiguration)?;
         if self.is_active()? {
             return Err(SupervisorError::ProcessAlreadyRunning);
         }
@@ -194,7 +196,7 @@ mod tests {
         VerifiedArtifact {
             executable_path: "/app/bin/xmrig".into(),
             version: "pinned-test".into(),
-            sha256: HASH.clone(),
+            sha256: HASH.to_string(),
         }
     }
 
@@ -202,7 +204,7 @@ mod tests {
         ProcessSupervisor::new(
             TestVerifier { artifact: Ok(artifact()), calls: 0 },
             TestProcess::default(),
-            ArtifactPolicy { version: "pinned-test".into(), sha256: HASH.clone() },
+            ArtifactPolicy { version: "pinned-test".into(), sha256: HASH.to_string() },
         ).unwrap()
     }
 
@@ -222,7 +224,7 @@ mod tests {
     #[test]
     fn rejects_missing_consent_before_verification_or_spawn() {
         let mut s = supervisor();
-        assert_eq!(s.start(&config(false), 4), Err(SupervisorError::ProcessStartFailed));
+        assert_eq!(s.start(&config(false), 4), Err(SupervisorError::InvalidConfiguration));
         let (v, p) = s.into_parts();
         assert_eq!(v.calls, 0);
         assert_eq!(p.spawn_calls, 0);
