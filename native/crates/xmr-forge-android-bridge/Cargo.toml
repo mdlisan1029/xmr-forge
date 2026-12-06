@@ -1,0 +1,14 @@
+[package]
+name = "xmr-forge-android-bridge"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "xmr_forge_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21.1"
+xmr-forge-core = { path = "../xmr-forge-core" }
