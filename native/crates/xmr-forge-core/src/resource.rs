@@ -41,6 +41,7 @@ pub enum ResourceDecision {
 pub enum ResourceReductionReason {
     CpuLimitExceeded,
     CpuTelemetryUnavailable,
+    ThermalSerious,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +82,7 @@ impl ResourceGuard {
             }
             ThermalStatus::Serious => {
                 return ResourceDecision::ReduceLoad(
-                    ResourceReductionReason::CpuLimitExceeded,
+                    ResourceReductionReason::ThermalSerious,
                 );
             }
             ThermalStatus::Normal => {}
@@ -151,7 +152,7 @@ mod tests {
     fn serious_thermal_state_requests_load_reduction() {
         assert_eq!(
             ResourceGuard::evaluate(&limits(), sample(Some(20.0), ThermalStatus::Serious)),
-            ResourceDecision::ReduceLoad(ResourceReductionReason::CpuLimitExceeded)
+            ResourceDecision::ReduceLoad(ResourceReductionReason::ThermalSerious)
         );
     }
 
