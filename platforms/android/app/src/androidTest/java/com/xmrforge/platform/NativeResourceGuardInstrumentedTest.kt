@@ -1,6 +1,9 @@
 package com.xmrforge.platform
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,6 +15,31 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class NativeResourceGuardInstrumentedTest {
+
+    @Test
+    fun processControllerRejectsInvalidPinnedHashBeforeSpawn() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val controller = AndroidProcessController(context)
+        val result = controller.startVerified(
+            File(context.filesDir, "not-a-real-miner"),
+            "not-a-sha256",
+            emptyList(),
+        )
+        assertEquals(AndroidProcessController.StartResult.INVALID_HASH, result)
+        assertEquals(AndroidProcessController.StopResult.NOT_RUNNING, controller.stop())
+    }
+
+    @Test
+    fun processControllerRejectsExecutablesOutsidePrivateAppDirectory() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val controller = AndroidProcessController(context)
+        val result = controller.startVerified(
+            File("/system/bin/sh"),
+            "a".repeat(64),
+            listOf("-c", "exit 0"),
+        )
+        assertEquals(AndroidProcessController.StartResult.INVALID_PATH, result)
+    }
 
     @Test
     fun nativeLibraryLoadsAndNormalPolicyContinues() {
