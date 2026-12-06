@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/xmr-forge-core"]
+members = ["crates/xmr-forge-core", "crates/xmr-forge-android-bridge"]
 
 [workspace.package]
 edition = "2021"
