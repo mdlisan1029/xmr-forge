@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use crate::config::{MiningMode, ResourceLimits};
 
-    const HASH: &str = "a".repeat(64);
+    const HASH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     struct TestVerifier { artifact: Result<VerifiedArtifact, SupervisorError>, calls: usize }
     impl ArtifactVerifier for TestVerifier {
