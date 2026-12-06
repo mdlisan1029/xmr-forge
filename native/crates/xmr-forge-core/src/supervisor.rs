@@ -298,6 +298,52 @@ mod tests {
     }
 
     #[test]
+    fn continue_decision_keeps_active_process_running() {
+        let mut s = supervisor();
+        s.start(&config(true), 4).unwrap();
+        assert_eq!(
+            s.enforce_resource_decision(crate::resource::ResourceDecision::Continue),
+            Ok(SafetyActionResult::Continued)
+        );
+        assert!(s.is_active().unwrap());
+        assert_eq!(s.process.stop_calls, 0);
+    }
+
+    #[test]
+    fn reduce_load_decision_stops_until_runtime_throttling_is_supported() {
+        let mut s = supervisor();
+        s.start(&config(true), 4).unwrap();
+        let decision = crate::resource::ResourceDecision::ReduceLoad(
+            crate::resource::ResourceReductionReason::CpuLimitExceeded,
+        );
+        assert_eq!(s.enforce_resource_decision(decision), Ok(SafetyActionResult::Stopped));
+        assert!(!s.is_active().unwrap());
+        assert_eq!(s.process.stop_calls, 1);
+    }
+
+    #[test]
+    fn critical_thermal_decision_stops_active_process() {
+        let mut s = supervisor();
+        s.start(&config(true), 4).unwrap();
+        let decision = crate::resource::ResourceDecision::Stop(
+            crate::resource::ResourceStopReason::ThermalCritical,
+        );
+        assert_eq!(s.enforce_resource_decision(decision), Ok(SafetyActionResult::Stopped));
+        assert!(!s.is_active().unwrap());
+        assert_eq!(s.process.stop_calls, 1);
+    }
+
+    #[test]
+    fn safety_decision_without_process_is_a_noop() {
+        let mut s = supervisor();
+        let decision = crate::resource::ResourceDecision::Stop(
+            crate::resource::ResourceStopReason::ThermalTelemetryUnavailable,
+        );
+        assert_eq!(s.enforce_resource_decision(decision), Ok(SafetyActionResult::NoProcess));
+        assert_eq!(s.process.stop_calls, 0);
+    }
+
+    #[test]
     fn rejects_malformed_pinned_hash() {
         let policy = ArtifactPolicy { version: "v1".into(), sha256: "not-a-hash".into() };
         assert_eq!(ProcessSupervisor::new(
