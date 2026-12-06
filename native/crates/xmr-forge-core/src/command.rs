@@ -74,6 +74,7 @@ pub fn build_xmrig_command(
 mod tests {
     use super::*;
     use crate::config::ResourceLimits;
+    use crate::monero_address::{test_mainnet_address, MoneroNetwork};
 
     fn artifact() -> VerifiedArtifact {
         VerifiedArtifact {
@@ -87,7 +88,8 @@ mod tests {
         MiningConfig {
             mode: MiningMode::Pool,
             pool_url: Some("stratum+tcp://pool.example:3333".into()),
-            payout_address: "public-address-placeholder".into(),
+            payout_address: test_mainnet_address(),
+            network: MoneroNetwork::Mainnet,
             limits: ResourceLimits::default(),
             user_consented: true,
         }
@@ -109,12 +111,10 @@ mod tests {
     }
 
     #[test]
-    fn does_not_interpret_shell_metacharacters_as_shell_syntax() {
+    fn rejects_invalid_address_before_building_argv() {
         let mut cfg = config();
         cfg.payout_address = "address;touch/tmp/should-not-run".into();
-        let spec = build_xmrig_command(&artifact(), &cfg, 4).unwrap();
-        let user_index = spec.args.iter().position(|arg| arg == "--user").unwrap();
-        assert_eq!(spec.args[user_index + 1], "address;touch/tmp/should-not-run");
+        assert_eq!(build_xmrig_command(&artifact(), &cfg, 4), Err(SupervisorError::InvalidConfiguration));
     }
 
     #[test]
