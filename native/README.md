@@ -11,6 +11,7 @@ This workspace contains the platform-independent Rust core for XMR Forge.
 - Accepts only a public payout address; private keys and seed phrases are out of scope.
 - Defines a platform adapter contract for engine status, start, and stop.
 - Adds a generic process-supervision boundary that requires pinned artifact identity verification before launch, tracks process handles, detects exits, and delegates termination to a platform backend.
+- Adds a streaming SHA-256 file verifier that checks a locally configured executable against the app-pinned digest before it can be passed to the supervisor.
 
 ## Not implemented yet
 
