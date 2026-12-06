@@ -8,6 +8,7 @@ pub mod config;
 pub mod command;
 pub mod engine;
 pub mod mock;
+pub mod native_process;
 pub mod supervisor;
 
 pub use artifact::FileArtifactVerifier;
@@ -15,4 +16,5 @@ pub use command::{build_xmrig_command, CommandSpec};
 pub use config::{MiningConfig, MiningMode, ResourceLimits, ValidationError};
 pub use engine::{EngineAdapter, EngineError, EngineSnapshot, EngineState};
 pub use mock::MockEngine;
+pub use native_process::NativeProcessController;
 pub use supervisor::{ArtifactPolicy, ArtifactVerifier, ProcessController, ProcessHandle, ProcessSupervisor, SupervisorError, VerifiedArtifact};
