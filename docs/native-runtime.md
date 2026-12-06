@@ -30,7 +30,7 @@
 1. Platform detection and a mock adapter with lifecycle tests. (implemented)
 2. Generic process-supervision contract with pinned artifact identity checks and lifecycle tests. (implemented; no OS process backend yet)
 3. XMRig provenance/license review and a pinned engine release.
-4. Desktop process backend with graceful stop, forced-stop timeout, and crash recovery.
-4. Android CPU/thermal telemetry source added; foreground service, JNI integration, and device tests remain pending.
-5. Pool integration and telemetry parsing.
-6. P2Pool setup wizard and node health checks.
+4. Android telemetry source and foreground-service lifecycle/notification skeleton added. Kotlin compilation, manifest/Gradle integration, JNI integration, and device tests remain pending.
+5. Desktop process backend with graceful stop, forced-stop timeout, and crash recovery.
+6. Pool integration and telemetry parsing.
+7. P2Pool setup wizard and node health checks.
