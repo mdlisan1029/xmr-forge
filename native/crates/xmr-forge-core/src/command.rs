@@ -99,10 +99,11 @@ mod tests {
     fn builds_argument_vector_with_explicit_thread_and_cpu_hints() {
         let spec = build_xmrig_command(&artifact(), &config(), 4).unwrap();
         let args: Vec<String> = spec.args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        let expected_address = config().payout_address;
         assert_eq!(spec.executable, PathBuf::from("/opt/xmr-forge/xmrig"));
         assert_eq!(args, vec![
             "--url", "stratum+tcp://pool.example:3333",
-            "--user", "public-address-placeholder",
+            "--user", expected_address.as_str(),
             "--pass", "x",
             "--threads", "1",
             "--cpu-max-threads-hint", "50",
