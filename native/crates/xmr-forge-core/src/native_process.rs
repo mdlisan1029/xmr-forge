@@ -203,7 +203,11 @@ mod tests {
         while !ready.exists() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(20));
         }
-        assert!(ready.exists(), "child did not signal readiness");
+        if !ready.exists() {
+            let _ = controller.terminate(handle);
+            let _ = std::fs::remove_file(&ready);
+            panic!("child did not signal readiness");
+        }
         assert!(controller.is_running(handle).expect("poll child"));
         controller.terminate(handle).expect("graceful stop");
         assert!(!controller.is_running(handle).expect("confirm child stopped"));
