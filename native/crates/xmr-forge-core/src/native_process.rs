@@ -174,7 +174,7 @@ mod tests {
             return;
         };
         std::fs::write(ready_path, b"ready").expect("write child readiness marker");
-        thread::sleep(Duration::from_secs(30));
+        std::thread::sleep(Duration::from_secs(30));
     }
 
     #[cfg(unix)]
@@ -189,7 +189,6 @@ mod tests {
         let mut command = TestCommand::new(executable);
         command
             .args(["--exact", "native_process::tests::child_process_fixture", "--nocapture"])
-            .env("XMR_FORGE_TEST_CHILD_READY", &ready)
             .env_clear()
             .env("XMR_FORGE_TEST_CHILD_READY", &ready)
             .stdin(Stdio::null())
