@@ -1,0 +1,5 @@
+import Link from "next/link";
+
+export default function DocumentationPage() {
+  return <div className="page-shell content-page"><div className="eyebrow">PROJECT KNOWLEDGE BASE</div><h1>Documentation</h1><p className="lead">XMR Forge is being developed as a native-first mining platform. This website is not a miner.</p><div className="doc-list"><article><span>01</span><div><h2>Architecture</h2><p>Next.js dashboard, native application and local mining-engine boundary.</p><Link href="https://github.com/mdlisan1029/xmr-forge/blob/main/docs/architecture.md">Read architecture notes ↗</Link></div></article><article><span>02</span><div><h2>Security model</h2><p>Explicit consent, local API isolation, wallet safety and verified binaries.</p><Link href="https://github.com/mdlisan1029/xmr-forge/blob/main/docs/security.md">Read security notes ↗</Link></div></article><article><span>03</span><div><h2>Development</h2><p>Local setup, project structure and current milestone.</p><Link href="https://github.com/mdlisan1029/xmr-forge/blob/main/docs/development.md">Read development notes ↗</Link></div></article></div></div>;
+}
