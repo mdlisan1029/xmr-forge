@@ -9,8 +9,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use crate::command::build_xmrig_command;
 use crate::config::MiningConfig;
@@ -57,8 +60,6 @@ impl NativeProcessController {
 
     #[cfg(unix)]
     fn graceful_stop(child: &mut Child) -> Result<(), SupervisorError> {
-        use std::os::unix::process::ExitStatusExt;
-
         let pid = child.id() as libc::pid_t;
         // SAFETY: pid is obtained from the live Child owned by this controller.
         // SIGINT is sent only to that direct child process, never to a process group.
@@ -70,10 +71,7 @@ impl NativeProcessController {
         let deadline = Instant::now() + GRACEFUL_STOP_TIMEOUT;
         loop {
             match child.try_wait() {
-                Ok(Some(status)) => {
-                    let _signal = status.signal();
-                    return Ok(());
-                }
+                Ok(Some(_status)) => return Ok(()),
                 Ok(None) if Instant::now() < deadline => thread::sleep(STOP_POLL_INTERVAL),
                 Ok(None) => return Self::force_stop(child),
                 Err(_) => return Err(SupervisorError::ProcessStopFailed),
@@ -131,15 +129,21 @@ impl ProcessController for NativeProcessController {
     }
 
     fn terminate(&mut self, handle: ProcessHandle) -> Result<(), SupervisorError> {
-        let Some(mut child) = self.children.remove(&handle.0) else {
+        // Keep ownership if stopping fails, so callers can retry instead of
+        // dropping the Child handle while its process may still be alive.
+        let Some(child) = self.children.get_mut(&handle.0) else {
             return Err(SupervisorError::ProcessNotRunning);
         };
 
-        match child.try_wait() {
+        let result = match child.try_wait() {
             Ok(Some(_status)) => Ok(()),
-            Ok(None) => Self::graceful_stop(&mut child),
+            Ok(None) => Self::graceful_stop(child),
             Err(_) => Err(SupervisorError::ProcessStopFailed),
+        };
+        if result.is_ok() {
+            self.children.remove(&handle.0);
         }
+        result
     }
 }
 
