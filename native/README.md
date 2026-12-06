@@ -10,6 +10,7 @@ This workspace contains the platform-independent Rust core for XMR Forge.
 - Makes thermal protection mandatory.
 - Accepts only a public payout address; private keys and seed phrases are out of scope.
 - Defines a platform adapter contract for engine status, start, and stop.
+- Adds a generic process-supervision boundary that requires pinned artifact identity verification before launch, tracks process handles, detects exits, and delegates termination to a platform backend.
 
 ## Not implemented yet
 
