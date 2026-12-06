@@ -31,6 +31,6 @@
 2. Generic process-supervision contract with pinned artifact identity checks and lifecycle tests. (implemented; no OS process backend yet)
 3. XMRig provenance/license review and a pinned engine release.
 4. Desktop process backend with graceful stop, forced-stop timeout, and crash recovery.
-4. Android foreground service, thermal monitoring, and battery-aware stop policy.
+4. Android CPU/thermal telemetry source added; foreground service, JNI integration, and device tests remain pending.
 5. Pool integration and telemetry parsing.
 6. P2Pool setup wizard and node health checks.
