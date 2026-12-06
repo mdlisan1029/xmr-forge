@@ -32,13 +32,13 @@ pub struct ResourceSample {
 pub enum ResourceDecision {
     Continue,
     /// The adapter should reduce miner load and sample again promptly.
-    ReduceLoad(CpuLimitExceededOrTelemetryMissing),
+    ReduceLoad(ResourceReductionReason),
     /// The adapter must stop the miner and report the reason to the UI.
     Stop(ResourceStopReason),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CpuLimitExceededOrTelemetryMissing {
+pub enum ResourceReductionReason {
     CpuLimitExceeded,
     CpuTelemetryUnavailable,
 }
@@ -81,7 +81,7 @@ impl ResourceGuard {
             }
             ThermalStatus::Serious => {
                 return ResourceDecision::ReduceLoad(
-                    CpuLimitExceededOrTelemetryMissing::CpuLimitExceeded,
+                    ResourceReductionReason::CpuLimitExceeded,
                 );
             }
             ThermalStatus::Normal => {}
