@@ -156,6 +156,7 @@ impl<V: ArtifactVerifier, P: ProcessController> ProcessSupervisor<V, P> {
 mod tests {
     use super::*;
     use crate::config::{MiningMode, ResourceLimits};
+    use crate::monero_address::{test_mainnet_address, MoneroNetwork};
 
     const HASH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -187,7 +188,8 @@ mod tests {
         MiningConfig {
             mode: MiningMode::Pool,
             pool_url: Some("stratum+tcp://pool.example:3333".into()),
-            payout_address: "public-monero-address-placeholder".into(),
+            payout_address: test_mainnet_address(),
+            network: MoneroNetwork::Mainnet,
             limits: ResourceLimits::default(),
             user_consented: consent,
         }
