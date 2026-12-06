@@ -46,6 +46,14 @@ impl NativeProcessController {
         }
     }
 
+    fn register_child(&mut self, child: Child) -> Result<ProcessHandle, SupervisorError> {
+        let id = u64::from(child.id());
+        if self.children.insert(id, child).is_some() {
+            return Err(SupervisorError::ProcessStartFailed);
+        }
+        Ok(ProcessHandle(id))
+    }
+
     fn force_stop(child: &mut Child) -> Result<(), SupervisorError> {
         match child.try_wait() {
             Ok(Some(_)) => Ok(()),
@@ -117,11 +125,7 @@ impl ProcessController for NativeProcessController {
         }
 
         let child = command.spawn().map_err(|_| SupervisorError::ProcessStartFailed)?;
-        let id = u64::from(child.id());
-        if self.children.insert(id, child).is_some() {
-            return Err(SupervisorError::ProcessStartFailed);
-        }
-        Ok(ProcessHandle(id))
+        self.register_child(child)
     }
 
     fn is_running(&mut self, handle: ProcessHandle) -> Result<bool, SupervisorError> {
@@ -161,5 +165,49 @@ mod tests {
     fn stop_timeout_is_bounded() {
         assert!(GRACEFUL_STOP_TIMEOUT <= Duration::from_secs(5));
         assert!(STOP_POLL_INTERVAL < GRACEFUL_STOP_TIMEOUT);
+    }
+
+    // This test is also used as a harmless child process. It never starts a miner.
+    #[test]
+    fn child_process_fixture() {
+        let Ok(ready_path) = std::env::var("XMR_FORGE_TEST_CHILD_READY") else {
+            return;
+        };
+        std::fs::write(ready_path, b"ready").expect("write child readiness marker");
+        thread::sleep(Duration::from_secs(30));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn integration_starts_tracks_and_gracefully_stops_harmless_child() {
+        use std::process::Command as TestCommand;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let ready = std::env::temp_dir().join(format!("xmr-forge-child-{}-{unique}", std::process::id()));
+        let executable = std::env::current_exe().expect("current test executable");
+        let mut command = TestCommand::new(executable);
+        command
+            .args(["--exact", "native_process::tests::child_process_fixture", "--nocapture"])
+            .env("XMR_FORGE_TEST_CHILD_READY", &ready)
+            .env_clear()
+            .env("XMR_FORGE_TEST_CHILD_READY", &ready)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+
+        let child = command.spawn().expect("spawn harmless test child");
+        let mut controller = NativeProcessController::new();
+        let handle = controller.register_child(child).expect("register child");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ready.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(ready.exists(), "child did not signal readiness");
+        assert!(controller.is_running(handle).expect("poll child"));
+        controller.terminate(handle).expect("graceful stop");
+        assert!(!controller.is_running(handle).expect("confirm child stopped"));
+        let _ = std::fs::remove_file(ready);
     }
 }
