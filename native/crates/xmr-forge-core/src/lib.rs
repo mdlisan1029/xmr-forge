@@ -8,12 +8,14 @@ pub mod config;
 pub mod command;
 pub mod engine;
 pub mod mock;
+pub mod monero_address;
 pub mod native_process;
 pub mod supervisor;
 
 pub use artifact::FileArtifactVerifier;
 pub use command::{build_xmrig_command, CommandSpec};
-pub use config::{MiningConfig, MiningMode, ResourceLimits, ValidationError};
+pub use config::{validate_pool_url, MiningConfig, MiningMode, ResourceLimits, ValidationError};
+pub use monero_address::MoneroNetwork;
 pub use engine::{EngineAdapter, EngineError, EngineSnapshot, EngineState};
 pub use mock::MockEngine;
 pub use native_process::NativeProcessController;
