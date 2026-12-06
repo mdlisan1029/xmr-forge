@@ -3,11 +3,13 @@
 //! This crate deliberately does not bundle or launch a miner yet. Platform
 //! adapters must implement EngineAdapter and enforce these validated settings.
 
+pub mod artifact;
 pub mod config;
 pub mod engine;
 pub mod mock;
 pub mod supervisor;
 
+pub use artifact::FileArtifactVerifier;
 pub use config::{MiningConfig, MiningMode, ResourceLimits, ValidationError};
 pub use engine::{EngineAdapter, EngineError, EngineSnapshot, EngineState};
 pub use mock::MockEngine;
