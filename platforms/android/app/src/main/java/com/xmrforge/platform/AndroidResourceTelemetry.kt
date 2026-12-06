@@ -1,0 +1,117 @@
+package com.xmrforge.platform
+
+import android.content.Context
+import android.os.Build
+import android.os.PowerManager
+import java.io.File
+import java.util.concurrent.Executor
+
+/**
+ * Reads Android thermal status and system-wide CPU utilization.
+ * Telemetry only: this class does not throttle CPU or control a miner.
+ * The first CPU sample is null because utilization needs two counter snapshots.
+ */
+class AndroidResourceTelemetry(context: Context) : AutoCloseable {
+    private val powerManager =
+        context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+
+    @Volatile
+    private var latestThermalStatus = AndroidThermalStatus.Unknown
+
+    private var previousCpuCounters: CpuCounters? = null
+
+    private val thermalListener =
+        PowerManager.OnThermalStatusChangedListener { status ->
+            latestThermalStatus = mapThermalStatus(status)
+        }
+
+    init {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null) {
+            latestThermalStatus = mapThermalStatus(powerManager.currentThermalStatus)
+            powerManager.addThermalStatusListener(Executor { it.run() }, thermalListener)
+        }
+    }
+
+    @Synchronized
+    fun sample(): AndroidResourceSample = AndroidResourceSample(
+        cpuPercent = readSystemCpuPercent(),
+        thermalStatus = latestThermalStatus,
+    )
+
+    private fun readSystemCpuPercent(): Float? {
+        val current = readCpuCounters() ?: return null
+        val previous = previousCpuCounters
+        previousCpuCounters = current
+        if (previous == null) return null
+
+        val totalDelta = current.total - previous.total
+        val idleDelta = current.idle - previous.idle
+        if (totalDelta <= 0L || idleDelta < 0L || idleDelta > totalDelta) return null
+
+        val busy = totalDelta - idleDelta
+        return (busy.toDouble() * 100.0 / totalDelta.toDouble())
+            .toFloat()
+            .takeIf { it.isFinite() && it in 0.0f..100.0f }
+    }
+
+    private fun readCpuCounters(): CpuCounters? {
+        return try {
+            File("/proc/stat").bufferedReader().use { reader ->
+                val line = reader.readLine() ?: return null
+                val fields = line.trim().split(Regex("\\s+"))
+                if (fields.size < 5 || fields[0] != "cpu") return null
+
+                // Include user, nice, system, idle, iowait, irq, softirq, steal.
+                // Guest counters are excluded because Linux includes them in user/nice.
+                val values = fields.drop(1).take(8).map { it.toLongOrNull() ?: return null }
+                if (values.size < 4 || values.any { it < 0L }) return null
+
+                var total = 0L
+                for (value in values) {
+                    if (Long.MAX_VALUE - total < value) return null
+                    total += value
+                }
+                val idle = values[3] + (values.getOrNull(4) ?: 0L)
+                if (idle < values[3] || idle > total) return null
+                CpuCounters(total, idle)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun close() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null) {
+            powerManager.removeThermalStatusListener(thermalListener)
+        }
+    }
+
+    private fun mapThermalStatus(status: Int): AndroidThermalStatus = when (status) {
+        PowerManager.THERMAL_STATUS_NONE,
+        PowerManager.THERMAL_STATUS_LIGHT -> AndroidThermalStatus.Normal
+
+        PowerManager.THERMAL_STATUS_MODERATE,
+        PowerManager.THERMAL_STATUS_SEVERE -> AndroidThermalStatus.Serious
+
+        PowerManager.THERMAL_STATUS_CRITICAL,
+        PowerManager.THERMAL_STATUS_EMERGENCY -> AndroidThermalStatus.Critical
+
+        PowerManager.THERMAL_STATUS_SHUTDOWN -> AndroidThermalStatus.Shutdown
+        else -> AndroidThermalStatus.Unknown
+    }
+
+    private data class CpuCounters(val total: Long, val idle: Long)
+}
+
+enum class AndroidThermalStatus {
+    Normal,
+    Serious,
+    Critical,
+    Shutdown,
+    Unknown,
+}
+
+data class AndroidResourceSample(
+    val cpuPercent: Float?,
+    val thermalStatus: AndroidThermalStatus,
+)
