@@ -56,3 +56,12 @@ jobs:
       - name: Assemble Android debug APK
         working-directory: platforms/android
         run: gradle --no-daemon :app:assembleDebug
+      - name: Run Android JNI instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          working-directory: platforms/android
+          script: gradle --no-daemon :app:connectedDebugAndroidTest
