@@ -61,6 +61,7 @@ pub enum SupervisorError {
     ArtifactVerificationFailed,
     ArtifactIdentityMismatch,
     InvalidExecutablePath,
+    UnsupportedMiningMode,
     ProcessAlreadyRunning,
     ProcessNotRunning,
     ProcessStartFailed,
