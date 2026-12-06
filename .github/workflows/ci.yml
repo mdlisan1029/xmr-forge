@@ -33,6 +33,11 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+        with:
+          # The legacy "tools" SDK package no longer exists. Install only
+          # the maintained platform-tools package; sdkmanager below installs
+          # the compile SDK and build tools explicitly.
+          packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
