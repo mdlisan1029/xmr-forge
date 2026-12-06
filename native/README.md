@@ -1,0 +1,34 @@
+# Native runtime
+
+This workspace contains the platform-independent Rust core for XMR Forge.
+
+## Current scope
+
+- Validates explicit user consent before every start.
+- Validates thread count against detected logical cores.
+- Requires a CPU preference between 10% and 100%.
+- Makes thermal protection mandatory.
+- Accepts only a public payout address; private keys and seed phrases are out of scope.
+- Defines a platform adapter contract for engine status, start, and stop.
+
+## Not implemented yet
+
+There is no XMRig binary, process launcher, Android foreground service, Tauri desktop shell, pool connection, or P2Pool node integration in this commit. The adapter is an interface, not a working miner.
+
+## Test
+
+From the repository root, with Rust/Cargo installed:
+
+```sh
+cd native
+cargo test --workspace
+```
+
+## Integration rules
+
+1. Verify upstream engine provenance, version, signature/checksum, and license before packaging.
+2. Do not download and execute arbitrary binaries at runtime.
+3. Keep control APIs bound to loopback and authenticate local clients.
+4. Keep mining off by default and require an explicit, visible start action.
+5. Stop mining on critical thermal state, app shutdown, or explicit user stop.
+6. Do not expose wallet secrets to the web dashboard or remote backend.
