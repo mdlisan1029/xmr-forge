@@ -1,0 +1,16 @@
+{
+  "name": "xmr-forge",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "workspaces": ["apps/web", "packages/shared-types"],
+  "scripts": {
+    "dev": "npm run dev --workspace @xmr-forge/web",
+    "build": "npm run build --workspace @xmr-forge/web",
+    "lint": "npm run lint --workspace @xmr-forge/web",
+    "typecheck": "npm run typecheck --workspace @xmr-forge/web && npm run typecheck --workspace @xmr-forge/shared-types"
+  },
+  "engines": {
+    "node": ">=20.9.0",
+    "npm": ">=10.0.0"
+  }
+}
