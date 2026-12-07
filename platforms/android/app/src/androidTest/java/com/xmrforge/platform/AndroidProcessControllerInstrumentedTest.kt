@@ -29,14 +29,17 @@ class AndroidProcessControllerInstrumentedTest {
             AndroidProcessController.StartResult.STARTED,
             controller.startVerified(executable, sha256(executable), emptyList()),
         )
-        assertTrue(controller.isRunning())
-
-        assertEquals(
-            AndroidProcessController.StopResult.STOPPED,
-            controller.enforceSafetyDecision(NativeResourceGuard.REDUCE_THERMAL_SERIOUS),
-        )
-        assertFalse(controller.isRunning())
-        assertEquals(AndroidProcessController.StopResult.NOT_RUNNING, controller.stop())
+        try {
+            assertTrue(controller.isRunning())
+            assertEquals(
+                AndroidProcessController.StopResult.STOPPED,
+                controller.enforceSafetyDecision(NativeResourceGuard.REDUCE_THERMAL_SERIOUS),
+            )
+            assertFalse(controller.isRunning())
+            assertEquals(AndroidProcessController.StopResult.NOT_RUNNING, controller.stop())
+        } finally {
+            controller.stop()
+        }
     }
 
     @Test
@@ -49,13 +52,17 @@ class AndroidProcessControllerInstrumentedTest {
             AndroidProcessController.StartResult.STARTED,
             controller.startVerified(executable, sha256(executable), emptyList()),
         )
-        assertEquals(
-            AndroidProcessController.StopResult.UNCHANGED,
-            controller.enforceSafetyDecision(NativeResourceGuard.CONTINUE),
-        )
-        assertTrue(controller.isRunning())
-        assertEquals(AndroidProcessController.StopResult.STOPPED, controller.stop())
-        assertFalse(controller.isRunning())
+        try {
+            assertEquals(
+                AndroidProcessController.StopResult.UNCHANGED,
+                controller.enforceSafetyDecision(NativeResourceGuard.CONTINUE),
+            )
+            assertTrue(controller.isRunning())
+            assertEquals(AndroidProcessController.StopResult.STOPPED, controller.stop())
+            assertFalse(controller.isRunning())
+        } finally {
+            controller.stop()
+        }
     }
 
     @Test
@@ -68,11 +75,15 @@ class AndroidProcessControllerInstrumentedTest {
             AndroidProcessController.StartResult.STARTED,
             controller.startVerified(executable, sha256(executable), emptyList()),
         )
-        assertEquals(
-            AndroidProcessController.StopResult.STOPPED,
-            controller.enforceSafetyDecision(999),
-        )
-        assertFalse(controller.isRunning())
+        try {
+            assertEquals(
+                AndroidProcessController.StopResult.STOPPED,
+                controller.enforceSafetyDecision(999),
+            )
+            assertFalse(controller.isRunning())
+        } finally {
+            controller.stop()
+        }
     }
 
     @Test
@@ -86,11 +97,15 @@ class AndroidProcessControllerInstrumentedTest {
             AndroidProcessController.StartResult.STARTED,
             controller.startVerified(executable, digest, emptyList()),
         )
-        assertEquals(
-            AndroidProcessController.StartResult.ALREADY_RUNNING,
-            controller.startVerified(executable, digest, emptyList()),
-        )
-        assertEquals(AndroidProcessController.StopResult.STOPPED, controller.stop())
+        try {
+            assertEquals(
+                AndroidProcessController.StartResult.ALREADY_RUNNING,
+                controller.startVerified(executable, digest, emptyList()),
+            )
+            assertTrue(controller.isRunning())
+        } finally {
+            controller.stop()
+        }
     }
 
     @Test
