@@ -9,10 +9,11 @@ import java.util.concurrent.TimeUnit
 /**
  * Owns at most one verified native child process.
  *
- * This controller is intentionally not wired to the service yet: the app has
- * no approved/pinned XMRig release artifact or end-to-end mining consent flow.
- * Callers must supply an application-pinned SHA-256, never a digest from UI or
- * a remote response. Arguments must be built by a trusted engine adapter.
+ * The foreground service may use this controller for fail-closed process
+ * termination. No mining artifact is approved or bundled, and no service path
+ * starts a process yet. Future callers must supply an application-pinned
+ * SHA-256, never a digest from UI or a remote response. Arguments must be
+ * built by a trusted engine adapter.
  */
 internal class AndroidProcessController(context: Context) {
     private val appFilesDir = context.applicationContext.filesDir.canonicalFile
