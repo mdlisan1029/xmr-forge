@@ -9,237 +9,134 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
+import android.os.PowerManager
+import com.xmrforge.MainActivity
+import com.xmrforge.miner.MinerEngine
+import com.xmrforge.miner.MiningStats
+import com.xmrforge.miner.Pool
 import java.util.Locale
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Lifecycle/notification foundation with fail-closed process supervision.
- *
- * No mining binary is bundled or started. There is no mining-consent flow or
- * engine adapter yet. The process controller is only given authority to stop
- * a child process; no service action currently starts one.
- */
+/** Foreground service running the real RandomX miner after explicit user tap. */
 class AndroidMiningService : Service() {
-    private val handler = Handler(Looper.getMainLooper())
-    private val safetyExecutor = Executors.newSingleThreadExecutor()
-    private val enforcementPending = AtomicBoolean(false)
-    private val processController by lazy { AndroidProcessController(applicationContext) }
-
+    private var engine: MinerEngine? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var telemetry: AndroidResourceTelemetry? = null
-    private var serviceStarted = false
-
-    private val sampleTask = object : Runnable {
-        override fun run() {
-            if (!serviceStarted) return
-
-            val sample = telemetry?.sample()
-            val cpuText = sample?.cpuPercent?.let {
-                String.format(Locale.US, "%.0f%%", it)
-            } ?: "unavailable"
-            val thermalText = sample?.thermalStatus?.name ?: "Unknown"
-            // Temporary policy value; persisted user settings are not connected.
-            // Policy evaluation is native; process enforcement runs off the main thread.
-            val safetyDecision = NativeResourceGuard.evaluate(sample, 80)
-
-            enforceSafetyDecision(safetyDecision)
-
-            updateNotification(
-                "Service ready · engine not connected",
-                "System CPU: $cpuText · Thermal: $thermalText · " +
-                    NativeResourceGuard.describe(safetyDecision)
-            )
-            handler.postDelayed(this, SAMPLE_INTERVAL_MS)
-        }
-    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> {
-                stopServiceSafely()
-                return START_NOT_STICKY
-            }
-
-            ACTION_PREPARE -> {
-                // This visible-user action prepares telemetry only. It is NOT
-                // mining consent and never authorizes an engine start.
-                if (!intent.getBooleanExtra(EXTRA_USER_CONFIRMED_SERVICE, false)) {
-                    stopSelf(startId)
-                    return START_NOT_STICKY
+            ACTION_STOP -> { stopMining(); stopSelf(); return START_NOT_STICKY }
+            ACTION_START -> {
+                val wallet = intent.getStringExtra(EXTRA_WALLET).orEmpty()
+                val poolName = intent.getStringExtra(EXTRA_POOL).orEmpty()
+                val threads = intent.getIntExtra(EXTRA_THREADS, 2).coerceIn(1, 8)
+                val pool = Pool.ALL.firstOrNull { it.name == poolName } ?: Pool.SUPPORTXMR
+                startForegroundNotification("Starting miner…")
+                telemetry = AndroidResourceTelemetry(this)
+                engine?.stop()
+                engine = MinerEngine(wallet, pool, threads) { stats ->
+                    lastStats = stats
+                    statsListener?.invoke(stats)
+                    updateNotification(stats)
+                    checkThermal()
+                }.also { it.start() }
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xmrforge:mining").apply {
+                    setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L)
                 }
-                startServiceForeground()
-                return START_NOT_STICKY
+                return START_STICKY
             }
-
-            else -> {
-                stopSelf(startId)
-                return START_NOT_STICKY
-            }
+            else -> { stopSelf(startId); return START_NOT_STICKY }
         }
     }
 
-    private fun enforceSafetyDecision(decision: Int) {
-        if (!enforcementPending.compareAndSet(false, true)) return
-
-        try {
-            safetyExecutor.execute {
-                val result = processController.enforceSafetyDecision(decision)
-                handler.post {
-                    enforcementPending.set(false)
-                    if (!serviceStarted || decision == NativeResourceGuard.CONTINUE) return@post
-
-                    updateNotification(
-                        "Safety guard · process enforcement",
-                        NativeResourceGuard.describe(decision) + " · Process: " + result.name
-                    )
-                }
-            }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            enforcementPending.set(false)
-            // Executor shutdown is fail-closed: do not start or authorize mining.
+    private fun checkThermal() {
+        val status = telemetry?.sample()?.thermalStatus ?: return
+        if (status == AndroidThermalStatus.Critical || status == AndroidThermalStatus.Shutdown) {
+            stopMining()
+            lastStats = MiningStats(status = "Stopped: device too hot ($status). Let it cool down.")
+            statsListener?.invoke(lastStats)
+            stopSelf()
         }
     }
 
-    private fun startServiceForeground() {
-        if (serviceStarted) return
+    private fun stopMining() {
+        engine?.stop(); engine = null
+        try { wakeLock?.release() } catch (_: Exception) {}
+        wakeLock = null
+        lastStats = MiningStats(status = "Stopped")
+        statsListener?.invoke(lastStats)
+    }
 
-        createNotificationChannel()
-        val initial = buildNotification(
-            "Service ready · engine not connected",
-            "No mining process is running."
-        )
+    override fun onDestroy() { stopMining(); super.onDestroy() }
+
+    private fun startForegroundNotification(text: String) {
+        createChannel()
+        val notification = buildNotification(text)
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(
-                NOTIFICATION_ID,
-                initial,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, initial)
-        }
-
-        serviceStarted = true
-        telemetry = AndroidResourceTelemetry(applicationContext)
-        handler.removeCallbacks(sampleTask)
-        handler.post(sampleTask)
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else startForeground(NOTIFICATION_ID, notification)
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "XMR Forge service",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Shows native service readiness and device safety telemetry."
-                setShowBadge(false)
-            }
-            getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(channel)
+    private fun updateNotification(stats: MiningStats) {
+        val text = String.format(Locale.US, "%.1f H/s · accepted %d · rejected %d",
+            stats.hashrate, stats.accepted, stats.rejected)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, buildNotification("${stats.status}\n$text"))
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Mining status", NotificationManager.IMPORTANCE_LOW))
         }
     }
 
-    private fun buildNotification(title: String, message: String): Notification {
-        val stopIntent = Intent(this, AndroidMiningService::class.java).apply {
-            action = ACTION_STOP
-        }
-        val stopPendingIntent = PendingIntent.getService(
-            this,
-            STOP_REQUEST_CODE,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(Notification.BigTextStyle().bigText(message))
-            .setCategory(Notification.CATEGORY_SERVICE)
+    private fun buildNotification(text: String): Notification {
+        val openIntent = PendingIntent.getActivity(this, 0,
+            Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stopIntent = PendingIntent.getService(this, 1,
+            Intent(this, AndroidMiningService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+                      else Notification.Builder(this)
+        return builder
+            .setContentTitle("XMR Forge — mining")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentIntent(openIntent)
+            .addAction(android.R.drawable.ic_media_pause, "Stop", stopIntent)
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .addAction(
-                android.R.drawable.ic_media_pause,
-                "Stop service",
-                stopPendingIntent
-            )
             .build()
     }
 
-    private fun updateNotification(title: String, message: String) {
-        if (!serviceStarted) return
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, buildNotification(title, message))
-    }
-
-    private fun stopServiceSafely() {
-        if (!serviceStarted) {
-            stopSelf()
-            return
-        }
-
-        serviceStarted = false
-        handler.removeCallbacks(sampleTask)
-        telemetry?.close()
-        telemetry = null
-
-        // Keep the foreground service alive until the child-process stop attempt
-        // completes. The controller waits/reaps and escalates to force-kill.
-        try {
-            safetyExecutor.execute {
-                processController.stop()
-                handler.post {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
-            }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            // If enforcement cannot be scheduled, do not report a successful stop.
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
-    }
-
-    override fun onDestroy() {
-        serviceStarted = false
-        handler.removeCallbacks(sampleTask)
-        telemetry?.close()
-        telemetry = null
-        // Defensive final cleanup; no process is expected in this prototype.
-        processController.stop()
-        safetyExecutor.shutdownNow()
-        super.onDestroy()
-    }
-
     companion object {
-        const val ACTION_PREPARE = "com.xmrforge.platform.action.PREPARE_SERVICE"
-        const val ACTION_STOP = "com.xmrforge.platform.action.STOP_SERVICE"
-        const val EXTRA_USER_CONFIRMED_SERVICE = "user_confirmed_service"
+        const val ACTION_START = "com.xmrforge.START_MINING"
+        const val ACTION_STOP = "com.xmrforge.STOP_MINING"
+        const val EXTRA_WALLET = "wallet"
+        const val EXTRA_POOL = "pool"
+        const val EXTRA_THREADS = "threads"
+        private const val CHANNEL_ID = "mining"
+        private const val NOTIFICATION_ID = 1001
+        @Volatile var lastStats = MiningStats()
+        @Volatile var statsListener: ((MiningStats) -> Unit)? = null
 
-        private const val CHANNEL_ID = "xmr_forge_native_service"
-        private const val NOTIFICATION_ID = 4101
-        private const val STOP_REQUEST_CODE = 4102
-        private const val SAMPLE_INTERVAL_MS = 2_000L
+        fun startFromUserAction(context: Context, wallet: String, pool: Pool, threads: Int) {
+            val intent = Intent(context, AndroidMiningService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_WALLET, wallet)
+                .putExtra(EXTRA_POOL, pool.name)
+                .putExtra(EXTRA_THREADS, threads)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
+            else context.startService(intent)
+        }
 
-        /**
-         * Invoke from a visible Activity only after explaining that this
-         * prepares telemetry/notification lifecycle; it does not start mining.
-         */
-        fun prepareFromUserAction(context: Context) {
-            val intent = Intent(context, AndroidMiningService::class.java).apply {
-                action = ACTION_PREPARE
-                putExtra(EXTRA_USER_CONFIRMED_SERVICE, true)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+        fun stopFromUserAction(context: Context) {
+            context.startService(Intent(context, AndroidMiningService::class.java).setAction(ACTION_STOP))
         }
     }
 }

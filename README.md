@@ -2,7 +2,9 @@
 
 Open-source, native-first Monero mining platform for Android, Windows and Linux.
 
-> **Current status: early native safety foundation.** The website is a dashboard and project portal only. An Android app shell, Rust safety core and a JNI telemetry-policy bridge are under development. There is still no integrated mining engine, no pool connection and no generated mining income.
+> **Current status: working Android miner (v0.2.0), education-first.** The Android app does real Monero pool mining: RandomX light mode (vendored RandomX 1.2.1) + stratum client, wallet validation, pool selection (SupportXMR / Nanopool), thread control, live hashrate and accepted/rejected shares, foreground service with thermal auto-stop. Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet.
+>
+> **Honest expectations:** a low-end phone does roughly 20–200 H/s and earns almost nothing (pool payout minimums can take months/years). This project exists to learn how RandomX, stratum and pool mining actually work — building in public, real numbers, honest failures.
 
 ## Project principles
 
@@ -58,14 +60,14 @@ The Android service samples system CPU and Android thermal telemetry, then passe
 
 1. Website foundation and shared contracts.
 2. Native Android safety-policy integration and verified device testing.
-3. Verified XMRig artifact acquisition and process lifecycle, initially on a supported desktop platform.
-4. Android native engine integration only after thermal, resource, consent and process controls are verified.
+3. ~~Verified XMRig artifact~~ — done differently: vendored RandomX reference library + own stratum client, no third-party miner binary.
+4. Device testing across low-end phones; hashrate/thermal tuning.
 5. P2Pool integration, requiring an explicit node setup; never silently fall back to a central pool.
 6. Windows/Linux packaging, signing and release verification.
 
 ## Third-party software
 
-XMRig, Monero and P2Pool are separate upstream projects. They are not bundled in the current application. Any future distribution must preserve each project's license, notices and source-code obligations.
+RandomX 1.2.1 (BSD-3-Clause) is vendored under `platforms/android/app/src/main/cpp/randomx/` with its LICENSE. Monero and P2Pool are separate upstream projects, not bundled.
 
 ## License
 
