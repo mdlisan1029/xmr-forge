@@ -2,7 +2,7 @@
 
 Open-source, native-first Monero mining platform for Android, Windows and Linux.
 
-> **Current status: working Android miner (v0.2.0), education-first.** The Android app does real Monero pool mining: RandomX light mode (vendored RandomX 1.2.1) + stratum client, wallet validation, pool selection (SupportXMR / Nanopool), thread control, live hashrate and accepted/rejected shares, foreground service with thermal auto-stop. Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet.
+> **Current status: working Android miner (v0.2.1), education-first.** The Android app does real Monero pool mining: RandomX light mode (vendored RandomX 1.2.1) + stratum client, wallet validation, pool selection (SupportXMR / Nanopool), thread control, live hashrate and accepted/rejected shares, foreground service with thermal auto-stop, in-app log console and crash-report capture (v0.2.1 fixes an Android 9 start crash and adds a dark dashboard UI). Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet.
 >
 > **Honest expectations:** a low-end phone does roughly 20–200 H/s and earns almost nothing (pool payout minimums can take months/years). This project exists to learn how RandomX, stratum and pool mining actually work — building in public, real numbers, honest failures.
 

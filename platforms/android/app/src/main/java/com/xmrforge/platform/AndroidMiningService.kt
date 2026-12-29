@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import com.xmrforge.MainActivity
 import com.xmrforge.miner.MinerEngine
+import com.xmrforge.miner.MinerLog
 import com.xmrforge.miner.MiningStats
 import com.xmrforge.miner.Pool
 import java.util.Locale
@@ -22,10 +23,25 @@ class AndroidMiningService : Service() {
     private var engine: MinerEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var telemetry: AndroidResourceTelemetry? = null
+    private var lastNotificationAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        MinerLog.init(this)
+        return try {
+            handleStart(intent, startId)
+        } catch (e: Throwable) {
+            MinerLog.log("Service start error: ${e.javaClass.simpleName}: ${e.message}")
+            lastStats = MiningStats(status = "Error starting miner: ${e.message} — see log")
+            statsListener?.invoke(lastStats)
+            try { stopForeground(true) } catch (_: Throwable) {}
+            stopSelf()
+            START_NOT_STICKY
+        }
+    }
+
+    private fun handleStart(intent: Intent?, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopMining(); stopSelf(); return START_NOT_STICKY }
             ACTION_START -> {
@@ -34,8 +50,13 @@ class AndroidMiningService : Service() {
                 val threads = intent.getIntExtra(EXTRA_THREADS, 2).coerceIn(1, 8)
                 val pool = Pool.ALL.firstOrNull { it.name == poolName } ?: Pool.SUPPORTXMR
                 startForegroundNotification("Starting miner…")
-                telemetry = AndroidResourceTelemetry(this)
-                engine?.stop()
+                telemetry = try { AndroidResourceTelemetry(this) } catch (e: Throwable) {
+                    MinerLog.log("Thermal telemetry unavailable: ${e.javaClass.simpleName}: ${e.message}")
+                    null
+                }
+                MinerLog.log("Mining service started ($threads thread(s), pool ${pool.name})")
+                MinerLog.log(MinerLog.deviceInfo())
+                try { engine?.stop() } catch (_: Throwable) {}
                 engine = MinerEngine(wallet, pool, threads) { stats ->
                     lastStats = stats
                     statsListener?.invoke(stats)
@@ -63,7 +84,7 @@ class AndroidMiningService : Service() {
     }
 
     private fun stopMining() {
-        engine?.stop(); engine = null
+        try { engine?.stop() } catch (_: Throwable) {}; engine = null
         try { wakeLock?.release() } catch (_: Exception) {}
         wakeLock = null
         lastStats = MiningStats(status = "Stopped")
@@ -81,6 +102,9 @@ class AndroidMiningService : Service() {
     }
 
     private fun updateNotification(stats: MiningStats) {
+        val now = System.currentTimeMillis()
+        if (now - lastNotificationAt < 5000) return
+        lastNotificationAt = now
         val text = String.format(Locale.US, "%.1f H/s · accepted %d · rejected %d",
             stats.hashrate, stats.accepted, stats.rejected)
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

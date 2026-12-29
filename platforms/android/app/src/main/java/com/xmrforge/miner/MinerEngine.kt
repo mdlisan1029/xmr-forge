@@ -24,7 +24,8 @@ data class MiningStats(
     val accepted: Long = 0,
     val rejected: Long = 0,
     val hashes: Long = 0,
-    val difficulty: Long = 0
+    val difficulty: Long = 0,
+    val uptimeSec: Long = 0
 )
 
 /**
@@ -54,9 +55,9 @@ class MinerEngine(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         startedAt = System.currentTimeMillis()
-        thread(name = "stratum", isDaemon = true) { stratumLoop() }
+        thread(name = "stratum", isDaemon = true) { try { stratumLoop() } catch (e: Throwable) { MinerLog.log("Stratum thread error: ${e.javaClass.simpleName}: ${e.message}"); status = "Error: ${e.message}"; running.set(false); emitStats() } }
         thread(name = "stats", isDaemon = true) {
-            while (running.get()) { emitStats(); Thread.sleep(1000) }
+            while (running.get()) { try { emitStats() } catch (_: Throwable) {} ; Thread.sleep(1000) }
         }
     }
 
@@ -71,14 +72,15 @@ class MinerEngine(
         val elapsed = (System.currentTimeMillis() - startedAt) / 1000.0
         onStats(MiningStats(running.get(), status,
             if (elapsed > 2) hashes.get() / elapsed else 0.0,
-            accepted.get(), rejected.get(), hashes.get(), difficulty))
+            accepted.get(), rejected.get(), hashes.get(), difficulty,
+            if (startedAt > 0) (System.currentTimeMillis() - startedAt) / 1000 else 0))
     }
 
     private fun stratumLoop() {
         var backoff = 2000L
         while (running.get()) {
             try {
-                status = "Connecting to ${pool.name}…"; emitStats()
+                status = "Connecting to ${pool.name}…"; MinerLog.log("Connecting to ${pool.host}:${pool.port}"); emitStats()
                 val sock = Socket(pool.host, pool.port)
                 sock.soTimeout = 120_000
                 socket = sock
@@ -86,7 +88,7 @@ class MinerEngine(
                 val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
                 send(JSONObject().put("id", requestId++).put("jsonrpc", "2.0").put("method", "login")
                     .put("params", JSONObject().put("login", wallet).put("pass", "x")
-                        .put("agent", "XMRForge/0.2.0 (education)")))
+                        .put("agent", "XMRForge/0.2.1 (education)")))
                 status = "Logging in…"; emitStats()
                 var sessionId = ""
                 while (running.get()) {
@@ -95,21 +97,22 @@ class MinerEngine(
                     val result = msg.optJSONObject("result")
                     if (result != null && result.has("id") && result.has("job")) {
                         sessionId = result.getString("id")
-                        status = "Mining on ${pool.name}"; backoff = 2000
+                        status = "Mining on ${pool.name}"; backoff = 2000; MinerLog.log("Logged in to ${pool.name}, job received")
                         handleJob(result.getJSONObject("job"), sessionId)
                     } else if (msg.optString("method") == "job") {
                         handleJob(msg.getJSONObject("params"), sessionId)
                     } else if (result != null && result.optString("status") == "OK") {
-                        accepted.incrementAndGet(); status = "Share accepted ✓"
+                        accepted.incrementAndGet(); status = "Share accepted ✓"; MinerLog.log("Share ACCEPTED (total ${accepted.get()})")
                     } else if (msg.has("error") && !msg.isNull("error")) {
                         val err = msg.getJSONObject("error").optString("message", "pool error")
                         if (sessionId.isEmpty()) throw Exception("Login failed: $err")
-                        rejected.incrementAndGet(); status = "Share rejected: $err"
+                        rejected.incrementAndGet(); status = "Share rejected: $err"; MinerLog.log("Share rejected: $err")
                     }
                     emitStats()
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 if (!running.get()) break
+                MinerLog.log("Pool connection error: ${e.javaClass.simpleName}: ${e.message}")
                 status = "Reconnecting… (${e.message ?: "network error"})"; emitStats()
                 Thread.sleep(backoff); backoff = minOf(backoff * 2, 30_000)
             } finally {
@@ -134,26 +137,33 @@ class MinerEngine(
         val seedChanged = currentJob?.seed?.contentEquals(seed) != true
         currentJob = job
         if (seedChanged) {
-            status = "Initializing RandomX cache (256 MB)…"; emitStats()
-            if (!RandomXBridge.nativeInitCache(seed)) { status = "RandomX cache failed (low memory?)"; return }
+            status = "Initializing RandomX cache (256 MB, may take a minute on slow phones)…"; emitStats()
+            MinerLog.log("New seed: initializing RandomX cache (256 MB). Slow phones can take 1-3 minutes; please wait, do not close the app.")
+            System.gc()
+            if (!RandomXBridge.initCache(seed)) {
+                status = "RandomX cache failed — see log below (low memory?)"
+                MinerLog.log("Cache init failed. Free RAM by closing other apps, then try again with 1 thread.")
+                return
+            }
+            MinerLog.log("RandomX cache ready")
             status = "Mining on ${pool.name}"
         }
         if (!workersStarted) {
             workersStarted = true
             repeat(threadCount) { index ->
-                thread(name = "miner-$index", isDaemon = true) { mineLoop(index, sessionId) }
+                thread(name = "miner-$index", isDaemon = true) { try { mineLoop(index, sessionId) } catch (e: Throwable) { MinerLog.log("Miner thread $index error: ${e.javaClass.simpleName}: ${e.message}") } }
             }
         }
     }
 
     private fun mineLoop(index: Int, sessionId: String) {
-        val vm = RandomXBridge.nativeCreateVm()
+        val vm = RandomXBridge.createVm()
         if (vm == 0L) { status = "RandomX VM failed to start"; return }
         var nonce = index * 1_000_000
         try {
             while (running.get()) {
                 val job = currentJob ?: run { Thread.sleep(200); continue }
-                val hash = RandomXBridge.nativeHash(vm, job.blob, nonce) ?: continue
+                val hash = RandomXBridge.hash(vm, job.blob, nonce) ?: run { Thread.sleep(500); continue }
                 hashes.incrementAndGet()
                 if (meetsTarget(hash, job.target) && currentJob?.id == job.id) {
                     val nonceBytes = byteArrayOf(
@@ -162,11 +172,11 @@ class MinerEngine(
                     send(JSONObject().put("id", requestId++).put("jsonrpc", "2.0").put("method", "submit")
                         .put("params", JSONObject().put("id", sessionId).put("job_id", job.id)
                             .put("nonce", bytesToHex(nonceBytes)).put("result", bytesToHex(hash))))
-                    status = "Share submitted…"
+                    status = "Share submitted…"; MinerLog.log("Share found and submitted")
                 }
                 nonce += threadCount
             }
-        } finally { RandomXBridge.nativeDestroyVm(vm) }
+        } finally { RandomXBridge.destroyVm(vm) }
     }
 
     companion object {

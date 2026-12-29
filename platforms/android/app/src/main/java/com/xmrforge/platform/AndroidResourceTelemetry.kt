@@ -20,15 +20,22 @@ class AndroidResourceTelemetry(context: Context) : AutoCloseable {
 
     private var previousCpuCounters: CpuCounters? = null
 
-    private val thermalListener =
-        PowerManager.OnThermalStatusChangedListener { status ->
-            latestThermalStatus = mapThermalStatus(status)
-        }
+    // NOTE: PowerManager.OnThermalStatusChangedListener exists only on API 29+.
+    // Referencing it in a field initializer crashes the whole app on Android 9
+    // (itel Vision 1 Plus) the moment this class is created. Keep it as Any?
+    // and only touch the real type inside the API 29+ guard / helper below.
+    private var thermalListener: Any? = null
 
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null) {
-            latestThermalStatus = mapThermalStatus(powerManager.currentThermalStatus)
-            powerManager.addThermalStatusListener(Executor { it.run() }, thermalListener)
+            try {
+                latestThermalStatus = mapThermalStatus(powerManager.currentThermalStatus)
+                thermalListener = ThermalListenerHelper.register(powerManager) { status ->
+                    latestThermalStatus = mapThermalStatus(status)
+                }
+            } catch (_: Throwable) {
+                latestThermalStatus = AndroidThermalStatus.Unknown
+            }
         }
     }
 
@@ -82,7 +89,7 @@ class AndroidResourceTelemetry(context: Context) : AutoCloseable {
 
     override fun close() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null) {
-            powerManager.removeThermalStatusListener(thermalListener)
+            try { ThermalListenerHelper.unregister(powerManager, thermalListener) } catch (_: Throwable) {}
         }
     }
 
@@ -115,3 +122,18 @@ data class AndroidResourceSample(
     val cpuPercent: Float?,
     val thermalStatus: AndroidThermalStatus,
 )
+
+/** Only loaded on API 29+; isolates the API-29 listener type from older devices. */
+private object ThermalListenerHelper {
+    fun register(pm: PowerManager, onStatus: (Int) -> Unit): Any {
+        val listener = PowerManager.OnThermalStatusChangedListener { status -> onStatus(status) }
+        pm.addThermalStatusListener(Executor { it.run() }, listener)
+        return listener
+    }
+
+    fun unregister(pm: PowerManager, listener: Any?) {
+        if (listener is PowerManager.OnThermalStatusChangedListener) {
+            pm.removeThermalStatusListener(listener)
+        }
+    }
+}
