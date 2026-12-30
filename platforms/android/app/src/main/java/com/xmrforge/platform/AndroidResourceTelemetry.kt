@@ -1,6 +1,9 @@
 package com.xmrforge.platform
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import java.io.File
@@ -12,6 +15,7 @@ import java.util.concurrent.Executor
  * The first CPU sample is null because utilization needs two counter snapshots.
  */
 class AndroidResourceTelemetry(context: Context) : AutoCloseable {
+    private val appContext = context.applicationContext
     private val powerManager =
         context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
@@ -43,7 +47,25 @@ class AndroidResourceTelemetry(context: Context) : AutoCloseable {
     fun sample(): AndroidResourceSample = AndroidResourceSample(
         cpuPercent = readSystemCpuPercent(),
         thermalStatus = latestThermalStatus,
+        batteryTempC = readBatteryTemperatureC(),
     )
+
+    /**
+     * Android 9 has no public PowerManager thermal-status API. The battery
+     * temperature broadcast is available on older releases and provides a
+     * conservative fallback; it is not a direct CPU-die temperature reading.
+     */
+    private fun readBatteryTemperatureC(): Float? {
+        return try {
+            val intent = appContext.registerReceiver(
+                null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            ) ?: return null
+            val tenthsC = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            if (tenthsC <= 0 || tenthsC == Int.MIN_VALUE) null else tenthsC / 10.0f
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     private fun readSystemCpuPercent(): Float? {
         val current = readCpuCounters() ?: return null
@@ -121,6 +143,7 @@ enum class AndroidThermalStatus {
 data class AndroidResourceSample(
     val cpuPercent: Float?,
     val thermalStatus: AndroidThermalStatus,
+    val batteryTempC: Float?,
 )
 
 /** Only loaded on API 29+; isolates the API-29 listener type from older devices. */
