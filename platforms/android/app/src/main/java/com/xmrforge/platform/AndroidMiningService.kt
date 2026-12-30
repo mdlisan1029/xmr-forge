@@ -1,5 +1,6 @@
 package com.xmrforge.platform
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -47,7 +48,17 @@ class AndroidMiningService : Service() {
             ACTION_START -> {
                 val wallet = intent.getStringExtra(EXTRA_WALLET).orEmpty()
                 val poolName = intent.getStringExtra(EXTRA_POOL).orEmpty()
-                val threads = intent.getIntExtra(EXTRA_THREADS, 2).coerceIn(1, 8)
+                val requestedThreads = intent.getIntExtra(EXTRA_THREADS, 1).coerceIn(1, 8)
+                val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val memoryInfo = ActivityManager.MemoryInfo()
+                activityManager.getMemoryInfo(memoryInfo)
+                // RandomX light mode needs a shared 256 MB cache. Keep low-RAM
+                // phones to one worker to reduce OOM and thermal risk.
+                val maxThreads = if (memoryInfo.totalMem < 3L * 1024L * 1024L * 1024L) 1 else 8
+                val threads = requestedThreads.coerceAtMost(maxThreads)
+                if (threads != requestedThreads) {
+                    MinerLog.log("Thread count limited to $threads for device RAM safety (requested $requestedThreads)")
+                }
                 val pool = Pool.ALL.firstOrNull { it.name == poolName } ?: Pool.SUPPORTXMR
                 startForegroundNotification("Starting miner…")
                 telemetry = try { AndroidResourceTelemetry(this) } catch (e: Throwable) {
@@ -74,10 +85,23 @@ class AndroidMiningService : Service() {
     }
 
     private fun checkThermal() {
-        val status = telemetry?.sample()?.thermalStatus ?: return
-        if (status == AndroidThermalStatus.Critical || status == AndroidThermalStatus.Shutdown) {
+        val sample = telemetry?.sample() ?: return
+        val status = sample.thermalStatus
+        val batteryTemp = sample.batteryTempC
+        val platformCritical =
+            status == AndroidThermalStatus.Critical || status == AndroidThermalStatus.Shutdown
+        // Battery temperature is only a fallback proxy for device heat, not
+        // the CPU junction temperature. Stop conservatively at 45 C.
+        val batteryHot = batteryTemp != null && batteryTemp >= 45.0f
+        if (platformCritical || batteryHot) {
+            val reason = if (platformCritical) {
+                "thermal status $status"
+            } else {
+                "battery temperature %.1f C".format(Locale.US, batteryTemp)
+            }
+            MinerLog.log("Safety stop: $reason")
             stopMining()
-            lastStats = MiningStats(status = "Stopped: device too hot ($status). Let it cool down.")
+            lastStats = MiningStats(status = "Stopped: device too hot ($reason). Let it cool down.")
             statsListener?.invoke(lastStats)
             stopSelf()
         }
@@ -87,6 +111,8 @@ class AndroidMiningService : Service() {
         try { engine?.stop() } catch (_: Throwable) {}; engine = null
         try { wakeLock?.release() } catch (_: Exception) {}
         wakeLock = null
+        try { telemetry?.close() } catch (_: Throwable) {}
+        telemetry = null
         lastStats = MiningStats(status = "Stopped")
         statsListener?.invoke(lastStats)
     }
