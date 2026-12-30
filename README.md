@@ -2,7 +2,7 @@
 
 Open-source, native-first Monero mining platform for Android, Windows and Linux.
 
-> **Current status: Android miner source updated to v0.2.4; device verification is still required.** The Android app uses RandomX light mode (vendored RandomX 1.2.1) and a Kotlin Stratum client. v0.2.4 adds explicit direct sockets (no system proxy), Nanopool TLS endpoints, sequential pool failover, session-aware reconnect workers, and a one-thread cap on devices with less than 3 GB RAM. Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet. Do not treat a successful build or a “connected” label as proof of accepted shares; verify accepted shares on the selected pool.
+> **Current status: Android miner source updated to v0.2.4; device verification is still required.** The Android app uses RandomX light mode (vendored RandomX 1.2.1) and a Kotlin Stratum client. v0.2.5 adds RAM-aware worker limits and the XMR Forge mining emblem; v0.2.4 added explicit direct sockets (no system proxy), Nanopool TLS endpoints, sequential pool failover, session-aware reconnect workers, and a worker cap estimated from currently available RAM, reserving 512 MiB for Android/apps and budgeting about 320 MiB per worker (maximum 8). Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet. Do not treat a successful build or a “connected” label as proof of accepted shares; verify accepted shares on the selected pool.
 >
 > **Honest expectations:** a low-end phone does roughly 20–200 H/s and earns almost nothing (pool payout minimums can take months/years). This project exists to learn how RandomX, stratum and pool mining actually work — building in public, real numbers, honest failures.
 
@@ -54,7 +54,7 @@ cargo test --workspace --manifest-path native/Cargo.toml
 
 ## Android mining and safety status
 
-The Android foreground service starts the Kotlin `MinerEngine` only after an explicit user action. The engine opens pool sockets directly, uses the JNI RandomX light-mode implementation, and reports connection state separately from mining state. On devices with less than 3 GB total RAM, the service limits the miner to one worker thread.
+The Android foreground service starts the Kotlin `MinerEngine` only after an explicit user action. The engine opens pool sockets directly, uses the JNI RandomX light-mode implementation, and reports connection state separately from mining state. The service estimates a worker cap from currently available RAM, reserves 512 MiB for Android/apps, budgets about 320 MiB per worker, and caps at 8 workers. This is a conservative heuristic, not a guarantee against native allocation failure.
 
 Android 10+ devices may expose the platform thermal-status API. Android 9 does not; v0.2.4 therefore also reads the sticky battery-temperature broadcast and stops at 45 C when that reading is available. Battery temperature is only a conservative proxy, not CPU junction temperature. If the device does not expose it, the user must monitor heat and stop manually. The separate Rust `ResourceGuard` contracts are not yet the enforcement path for this Kotlin miner.
 
