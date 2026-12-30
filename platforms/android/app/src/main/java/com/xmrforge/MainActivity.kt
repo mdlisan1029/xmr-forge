@@ -34,7 +34,7 @@ import com.xmrforge.platform.AndroidMiningService
 import java.util.Locale
 
 /**
- * XMR Forge v0.2.2 — real Monero (RandomX) pool mining for education & learning.
+ * XMR Forge v0.2.3 — real Monero (RandomX) pool mining for education & learning.
  * Mining starts only when the user taps Start with their own wallet address.
  */
 class MainActivity : Activity() {
@@ -42,6 +42,9 @@ class MainActivity : Activity() {
     private lateinit var poolSpinner: Spinner
     private lateinit var threadLabel: TextView
     private lateinit var statusPill: TextView
+    private lateinit var statusDot: LineIconView
+    private lateinit var heatIcon: LineIconView
+    private lateinit var miningAnimation: MiningAnimationView
     private lateinit var hashrateView: TextView
     private lateinit var statusView: TextView
     private lateinit var acceptedView: TextView
@@ -97,17 +100,41 @@ class MainActivity : Activity() {
         ).apply { topMargin = dp(12) }
     }
 
-    private fun statCard(title: String): Pair<LinearLayout, TextView> {
+    private fun statCard(title: String, icon: LineIcon? = null, iconColor: Int = textDim):
+            Pair<LinearLayout, TextView> {
         val value = text("0", 20f, textMain, bold = true)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(card)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            addView(text(title, 11f, textDim, bold = true))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                if (icon != null) {
+                    addView(LineIconView(this@MainActivity, icon, iconColor, dp(14)))
+                    addView(View(this@MainActivity), LinearLayout.LayoutParams(dp(6), 1))
+                }
+                addView(text(title, 11f, textDim, bold = true))
+            })
             addView(value)
         }
         return box to value
     }
+
+    /** Centered header row: line icon + title text. */
+    private fun headerRow(icon: LineIcon, title: String): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(LineIconView(this@MainActivity, icon, accent, dp(30)))
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(dp(10), 1))
+            addView(text(title, 28f, textMain, bold = true))
+        }
+
+    private fun iconDrawable(icon: LineIcon, color: Int, sizeDp: Int = 20): LineIconDrawable =
+        LineIconDrawable(icon, color, dp(sizeDp)).apply {
+            setBounds(0, 0, dp(sizeDp), dp(sizeDp))
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,8 +156,8 @@ class MainActivity : Activity() {
         }
 
         // Header
-        root.addView(text("⛏️ XMR Forge", 28f, textMain, bold = true).apply { gravity = Gravity.CENTER })
-        root.addView(text("Real Monero mining · RandomX · v0.2.2", 13f, accent, bold = true).apply {
+        root.addView(headerRow(LineIcon.PICKAXE, "XMR Forge"))
+        root.addView(text("Real Monero mining · RandomX · v0.2.3", 13f, accent, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
         root.addView(text(
@@ -138,14 +165,27 @@ class MainActivity : Activity() {
                 "a low-end phone does ~20-200 H/s. Only your public wallet address — never a seed phrase.",
             13f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), 0) })
 
+        // Mining animation (pickaxe + rock, Canvas; runs while mining, gentle idle pulse)
+        miningAnimation = MiningAnimationView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(104)
+            ).apply { topMargin = dp(6) }
+        }
+        root.addView(miningAnimation)
+
         // Hashrate hero card
         val hero = cardLayout().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        statusPill = text("● STOPPED", 12f, textDim, bold = true).apply {
+        statusDot = LineIconView(this, LineIcon.DOT, textDim, dp(10))
+        statusPill = text("STOPPED", 12f, textDim, bold = true)
+        hero.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = rounded(Color.rgb(33, 38, 45), border, 20)
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-            gravity = Gravity.CENTER
-        }
-        hero.addView(statusPill)
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+            addView(statusDot)
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(dp(7), 1))
+            addView(statusPill)
+        })
         hashrateView = text("0.0", 52f, textMain, bold = true).apply { gravity = Gravity.CENTER }
         hero.addView(hashrateView)
         hero.addView(text("H/s  ·  hashrate", 13f, textDim).apply { gravity = Gravity.CENTER })
@@ -156,8 +196,8 @@ class MainActivity : Activity() {
         root.addView(hero)
 
         // Stats grid
-        val (acceptedCard, accepted) = statCard("✓ ACCEPTED SHARES")
-        val (rejectedCard, rejected) = statCard("✗ REJECTED")
+        val (acceptedCard, accepted) = statCard("ACCEPTED SHARES", LineIcon.CHECK, green)
+        val (rejectedCard, rejected) = statCard("REJECTED", LineIcon.CROSS, red)
         acceptedView = accepted; rejectedView = rejected
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -208,17 +248,31 @@ class MainActivity : Activity() {
         }
         controls.addView(poolSpinner)
 
-        threadLabel = text("Threads: $threads of $cores cores", 13f, textDim, bold = true).apply {
-            setPadding(0, dp(14), 0, 0)
+        threadLabel = text("Threads: $threads of $cores cores", 13f, textDim, bold = true)
+        heatIcon = LineIconView(this, LineIcon.WARNING, Color.rgb(210, 153, 34), dp(16)).apply {
+            visibility = View.GONE
         }
-        controls.addView(threadLabel)
+        controls.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14), 0, 0)
+            addView(threadLabel)
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(dp(8), 1))
+            addView(heatIcon)
+            addView(text(" more heat", 13f, Color.rgb(210, 153, 34), bold = true).apply {
+                visibility = View.GONE
+                heatIcon.tag = this
+            })
+        })
         controls.addView(SeekBar(this).apply {
             max = (cores - 1).coerceAtLeast(0); progress = threads - 1
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                     threads = value + 1
-                    threadLabel.text = "Threads: $threads of $cores cores" +
-                        if (threads > 2) "  ⚠️ more heat" else ""
+                    threadLabel.text = "Threads: $threads of $cores cores"
+                    val hot = threads > 2
+                    heatIcon.visibility = if (hot) View.VISIBLE else View.GONE
+                    (heatIcon.tag as? View)?.visibility = if (hot) View.VISIBLE else View.GONE
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
@@ -232,7 +286,9 @@ class MainActivity : Activity() {
 
         // Start / Stop
         startButton = Button(this).apply {
-            text = "▶  START MINING"
+            text = "START MINING"
+            compoundDrawablePadding = dp(10)
+            setCompoundDrawables(iconDrawable(LineIcon.PLAY, Color.WHITE), null, null, null)
             textSize = 18f; setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
             background = rounded(accent, accent, 16)
@@ -244,7 +300,9 @@ class MainActivity : Activity() {
         }
         root.addView(startButton)
         stopButton = Button(this).apply {
-            text = "⏹  STOP"
+            text = "STOP"
+            compoundDrawablePadding = dp(10)
+            setCompoundDrawables(iconDrawable(LineIcon.STOP, textMain), null, null, null)
             textSize = 16f; setTextColor(textMain)
             setTypeface(typeface, Typeface.BOLD)
             background = rounded(Color.rgb(33, 38, 45), border, 16)
@@ -304,8 +362,8 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         walletPage.visibility = View.GONE
 
-        mineTabButton = tabButton("⛏  Mine") { selectTab(false) }
-        walletTabButton = tabButton("👛  Wallet") { selectTab(true) }
+        mineTabButton = tabButton("Mine", LineIcon.PICKAXE) { selectTab(false) }
+        walletTabButton = tabButton("Wallet", LineIcon.WALLET) { selectTab(true) }
         val bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(card)
@@ -326,7 +384,7 @@ class MainActivity : Activity() {
         updateWalletSummary()
 
         MinerLog.listener = { snapshot -> runOnUiThread { showLog(snapshot) } }
-        MinerLog.log("XMR Forge v0.2.2 opened")
+        MinerLog.log("XMR Forge v0.2.3 opened")
         MinerLog.log(MinerLog.deviceInfo() +
             String.format(Locale.US, ", RAM: %.1f GB", totalRamGb))
         RandomXBridge.loadError?.let { MinerLog.log("ERROR: $it") }
@@ -335,6 +393,19 @@ class MainActivity : Activity() {
         AndroidMiningService.statsListener = { stats -> runOnUiThread { showStats(stats) } }
         showStats(AndroidMiningService.lastStats)
         showPendingCrash()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::miningAnimation.isInitialized) miningAnimation.active = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::miningAnimation.isInitialized &&
+            ::minePage.isInitialized && minePage.visibility == View.VISIBLE) {
+            miningAnimation.active = true
+        }
     }
 
     override fun onDestroy() {
@@ -361,22 +432,28 @@ class MainActivity : Activity() {
             walletSharesView.text = String.format(Locale.US,
                 "Accepted shares this session: %,d", stats.accepted)
         }
+        if (::miningAnimation.isInitialized) miningAnimation.mining = stats.running
         startButton.isEnabled = !stats.running
         startButton.alpha = if (stats.running) 0.45f else 1f
         stopButton.isEnabled = stats.running
         stopButton.alpha = if (stats.running) 1f else 0.45f
         if (stats.running) {
-            statusPill.text = "● MINING"
+            statusPill.text = "MINING"
             statusPill.setTextColor(green)
+            statusDot.setIconColor(green)
         } else {
-            statusPill.text = "● STOPPED"
+            statusPill.text = "STOPPED"
             statusPill.setTextColor(textDim)
+            statusDot.setIconColor(textDim)
         }
     }
 
 
-    private fun tabButton(label: String, onTap: () -> Unit): Button = Button(this).apply {
+    private fun tabButton(label: String, icon: LineIcon, onTap: () -> Unit): Button = Button(this).apply {
         text = label
+        compoundDrawablePadding = dp(8)
+        setCompoundDrawables(iconDrawable(icon, textDim), null, null, null)
+        tag = icon
         textSize = 16f
         setTypeface(typeface, Typeface.BOLD)
         setPadding(0, dp(10), 0, dp(10))
@@ -389,9 +466,14 @@ class MainActivity : Activity() {
         mineTabButton.background = rounded(if (wallet) Color.rgb(33, 38, 45) else accent,
             if (wallet) border else accent, 12)
         mineTabButton.setTextColor(if (wallet) textDim else Color.WHITE)
+        mineTabButton.setCompoundDrawables(
+            iconDrawable(LineIcon.PICKAXE, if (wallet) textDim else Color.WHITE), null, null, null)
         walletTabButton.background = rounded(if (wallet) accent else Color.rgb(33, 38, 45),
             if (wallet) accent else border, 12)
         walletTabButton.setTextColor(if (wallet) Color.WHITE else textDim)
+        walletTabButton.setCompoundDrawables(
+            iconDrawable(LineIcon.WALLET, if (wallet) Color.WHITE else textDim), null, null, null)
+        if (::miningAnimation.isInitialized) miningAnimation.active = !wallet
         if (wallet) updateMinWithdraw()
     }
 
@@ -419,7 +501,7 @@ class MainActivity : Activity() {
             setBackgroundColor(bg)
             setPadding(dp(16), dp(20), dp(16), dp(24))
         }
-        page.addView(text("👛 Wallet", 28f, textMain, bold = true).apply { gravity = Gravity.CENTER })
+        page.addView(headerRow(LineIcon.WALLET, "Wallet"))
         page.addView(text("Your Monero wallet", 13f, accent, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
@@ -459,10 +541,16 @@ class MainActivity : Activity() {
             ).apply { topMargin = dp(6) }
         }
         addressCard.addView(walletInput)
+        val savedValid = savedWallet.isNotEmpty() && MoneroAddress.isValid(savedWallet)
         walletStatusView = text(
-            if (savedWallet.isNotEmpty() && MoneroAddress.isValid(savedWallet))
-                "✓ Address saved and valid" else "Paste your full public address, then tap Save.",
-            12f, textDim).apply { setPadding(0, dp(8), 0, 0) }
+            if (savedValid) "Address saved and valid"
+            else "Paste your full public address, then tap Save.",
+            12f, if (savedValid) green else textDim).apply {
+            setPadding(0, dp(8), 0, 0)
+            compoundDrawablePadding = dp(6)
+            if (savedValid) setCompoundDrawables(
+                iconDrawable(LineIcon.CHECK, green, 15), null, null, null)
+        }
         addressCard.addView(walletStatusView)
         addressCard.addView(Button(this).apply {
             text = "Save address"
@@ -477,14 +565,18 @@ class MainActivity : Activity() {
                 val wallet = walletInput.text.toString().trim()
                 if (!MoneroAddress.isValid(wallet)) {
                     walletStatusView.text =
-                        "✗ Invalid Monero address — full public address, 95 characters, starts with 4 or 8."
+                        "Invalid Monero address — full public address, 95 characters, starts with 4 or 8."
                     walletStatusView.setTextColor(red)
+                    walletStatusView.setCompoundDrawables(
+                        iconDrawable(LineIcon.CROSS, red, 15), null, null, null)
                     return@setOnClickListener
                 }
                 getSharedPreferences("xmrforge", MODE_PRIVATE).edit()
                     .putString("wallet", wallet).apply()
-                walletStatusView.text = "✓ Address saved and valid"
+                walletStatusView.text = "Address saved and valid"
                 walletStatusView.setTextColor(green)
+                walletStatusView.setCompoundDrawables(
+                    iconDrawable(LineIcon.CHECK, green, 15), null, null, null)
                 updateWalletSummary()
                 MinerLog.log("Wallet address saved from Wallet tab")
             }
@@ -566,7 +658,7 @@ class MainActivity : Activity() {
         try {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText(label, content))
-            Toast.makeText(this, "Copied ✓", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
         } catch (_: Throwable) {}
     }
 }

@@ -102,7 +102,7 @@ class MinerEngine(
                     } else if (msg.optString("method") == "job") {
                         handleJob(msg.getJSONObject("params"), sessionId)
                     } else if (result != null && result.optString("status") == "OK") {
-                        accepted.incrementAndGet(); status = "Share accepted ✓"; MinerLog.log("Share ACCEPTED (total ${accepted.get()})")
+                        accepted.incrementAndGet(); status = "Share accepted"; MinerLog.log("Share ACCEPTED (total ${accepted.get()})")
                     } else if (msg.has("error") && !msg.isNull("error")) {
                         val err = msg.getJSONObject("error").optString("message", "pool error")
                         if (sessionId.isEmpty()) throw Exception("Login failed: $err")
