@@ -43,7 +43,8 @@ data class MiningStats(
     val hashes: Long = 0,
     val difficulty: Long = 0,
     val uptimeSec: Long = 0,
-    val connected: Boolean = false
+    val connected: Boolean = false,
+    val poolName: String = ""
 )
 
 /**
@@ -124,7 +125,7 @@ class MinerEngine(
                 if (elapsed > 2) hashes.get() / elapsed else 0.0,
                 accepted.get(), rejected.get(), hashes.get(), difficulty,
                 if (startedAt > 0) (System.currentTimeMillis() - startedAt) / 1000 else 0,
-                connected.get()
+                connected.get(), activePool.name
             )
         )
     }
@@ -176,6 +177,7 @@ class MinerEngine(
 
         while (running.get()) {
             val candidate = Pool.ALL[poolIndex]
+            activePool = candidate
             try {
                 status = "Connecting to ${candidate.name}…"
                 MinerLog.log("Connecting directly to ${candidate.host}:${candidate.port}" +

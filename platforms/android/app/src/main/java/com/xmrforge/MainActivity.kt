@@ -15,6 +15,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -28,6 +30,7 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.xmrforge.miner.KryptexApiClient
 import com.xmrforge.miner.MinerLog
 import com.xmrforge.miner.MiningStats
 import com.xmrforge.miner.MoneroAddress
@@ -67,6 +70,19 @@ class MainActivity : Activity() {
     private lateinit var walletStatusView: TextView
     private lateinit var walletSharesView: TextView
     private lateinit var minWithdrawView: TextView
+    private lateinit var poolApiDataView: TextView
+    private lateinit var poolApiStatusView: TextView
+    private var poolApiLoading = false
+    private var poolApiGeneration = 0
+    private val walletRefreshHandler = Handler(Looper.getMainLooper())
+    private val walletRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (::walletPage.isInitialized && walletPage.visibility == View.VISIBLE) {
+                refreshKryptexBalance()
+                walletRefreshHandler.postDelayed(this, 60_000L)
+            }
+        }
+    }
     private var threads = 1
     private var safeMaxThreads = 1
 
@@ -496,7 +512,14 @@ class MainActivity : Activity() {
         walletTabButton.setCompoundDrawables(
             iconDrawable(LineIcon.WALLET, if (wallet) Color.WHITE else textDim), null, null, null)
         if (::miningAnimation.isInitialized) miningAnimation.active = !wallet
-        if (wallet) updateMinWithdraw()
+        if (wallet) {
+            updateMinWithdraw()
+            refreshKryptexBalance()
+            walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
+            walletRefreshHandler.postDelayed(walletRefreshRunnable, 60_000L)
+        } else {
+            walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
+        }
     }
 
     private fun updateWalletSummary() {
@@ -512,10 +535,8 @@ class MainActivity : Activity() {
         if (!::minWithdrawView.isInitialized || !::poolSpinner.isInitialized) return
         val pool = Pool.ALL[poolSpinner.selectedItemPosition]
         minWithdrawView.text = when (pool.name) {
-            "Kryptex Singapore" ->
-                "Kryptex currently lists a 0.01 XMR minimum payout. Payouts are automatic when the threshold is met; verify current settings on its site."
-            else ->
-                "${pool.name}: payout threshold, fees and schedule are controlled by the pool. Check its current payout policy."
+            "Kryptex Singapore" -> "Kryptex payout threshold will be read from the pool API below."
+            else -> "${pool.name}: payout threshold, fees and schedule are controlled by the pool."
         }
     }
 
@@ -535,13 +556,17 @@ class MainActivity : Activity() {
         balanceCard.addView(text("POOL-REPORTED BALANCE", 11f, textDim, bold = true).apply {
             gravity = Gravity.CENTER
         })
-        balanceCard.addView(text("Not loaded in app", 24f, textMain, bold = true).apply {
+        balanceCard.addView(text("Pool balance is not loaded yet", 20f, textMain, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
         })
-        balanceCard.addView(text(
-            "Your actual unpaid balance, paid total and payout history are held by the selected pool. " +
-                "Use the pool dashboard below to view the live figures for this address.",
-            12f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(6), dp(8), 0) })
+        poolApiStatusView = text("Live API: not checked", 12f, textDim).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+        }
+        balanceCard.addView(poolApiStatusView)
+        poolApiDataView = text(
+            "Live balance is available in-app for Kryptex only. Other pools are not queried.",
+            13f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), 0) }
+        balanceCard.addView(poolApiDataView)
         walletSharesView = text("Accepted shares this session: 0", 13f, textDim).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         }
@@ -550,6 +575,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         }
         balanceCard.addView(minWithdrawView)
+        balanceCard.addView(Button(this).apply {
+            text = "Refresh pool data"
+            textSize = 14f; setTextColor(Color.WHITE)
+            background = rounded(accent, accent, 12)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+            setOnClickListener { refreshKryptexBalance(force = true) }
+        })
         page.addView(balanceCard)
 
         page.addView(Button(this).apply {
@@ -668,6 +703,73 @@ class MainActivity : Activity() {
             setBackgroundColor(bg)
             addView(page)
         }
+    }
+
+    private fun refreshKryptexBalance(force: Boolean = false) {
+        if (!::walletInput.isInitialized || !::poolSpinner.isInitialized || !::poolApiStatusView.isInitialized) return
+        val selected = Pool.ALL.getOrNull(poolSpinner.selectedItemPosition) ?: return
+        if (selected.name != "Kryptex Singapore") {
+            poolApiGeneration++
+            poolApiLoading = false
+            poolApiStatusView.text = "Live API disabled for ${selected.name}"
+            poolApiDataView.text = "No balance is requested or inferred for this pool. Open its official dashboard for account data."
+            return
+        }
+        val wallet = walletInput.text.toString().trim()
+        if (!MoneroAddress.isValid(wallet)) {
+            poolApiStatusView.text = "Enter and save a valid Monero address to load Kryptex data."
+            poolApiDataView.text = "No wallet balance available."
+            return
+        }
+        val mining = AndroidMiningService.lastStats
+        if (mining.running && mining.connected && mining.poolName != "Kryptex Singapore") {
+            poolApiGeneration++
+            poolApiLoading = false
+            poolApiStatusView.text = "Pool mismatch: connected to ${mining.poolName}"
+            poolApiDataView.text = "Kryptex data is hidden while mining is connected to another pool. This prevents showing a balance for the wrong pool."
+            return
+        }
+        if (poolApiLoading) return
+        poolApiLoading = true
+        val generation = ++poolApiGeneration
+        poolApiStatusView.text = "Connecting to Kryptex public API…"
+        Thread {
+            val result = try { KryptexApiClient.fetch(wallet) } catch (e: Throwable) {
+                KryptexApiClient.Result(error = e.message ?: e.javaClass.simpleName)
+            }
+            runOnUiThread {
+                if (generation != poolApiGeneration || isFinishing) return@runOnUiThread
+                poolApiLoading = false
+                if (result.error != null) {
+                    poolApiStatusView.text = "API unavailable: ${result.error}"
+                    return@runOnUiThread
+                }
+                val fetched = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date(result.fetchedAt))
+                poolApiStatusView.text = "Kryptex API updated at $fetched · refreshes every 60 sec"
+                val lines = mutableListOf<String>()
+                result.confirmed?.let { lines.add("Confirmed: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.unconfirmed?.let { lines.add("Unconfirmed: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.total?.let { lines.add("Pool total: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.paid?.let { lines.add("Paid total: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.unpaid?.let { lines.add("Unpaid: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.threshold?.let { lines.add("Payout threshold: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                if (result.payouts.isNotEmpty()) {
+                    lines.add("")
+                    lines.add("Recent payouts:")
+                    result.payouts.take(5).forEach { payout ->
+                        lines.add("${payout.date} · ${String.format(Locale.US, "%.8f", payout.amount)} XMR · ${payout.status}${if (payout.txid.isNotBlank()) " · ${payout.txid.take(12)}…" else ""}")
+                    }
+                }
+                poolApiDataView.text = if (lines.isEmpty()) "Kryptex API responded, but no recognized balance fields were returned. No amount is estimated." else lines.joinToString("\n")
+                if (result.payoutsError != null) poolApiStatusView.text = poolApiStatusView.text.toString() + " · payout list unavailable"
+            }
+        }.start()
+    }
+
+    override fun onDestroy() {
+        walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
+        poolApiGeneration++
+        super.onDestroy()
     }
 
     private fun onStartTapped() {
