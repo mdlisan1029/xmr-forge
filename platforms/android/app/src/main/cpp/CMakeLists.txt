@@ -16,9 +16,6 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
   list(APPEND RANDOMX_SOURCES ${RX}/jit_compiler_a64_static.S ${RX}/jit_compiler_a64.cpp)
   add_compile_options(-march=armv8-a+crypto)
   add_definitions(-DHAVE_HWCAP)
-elseif(ANDROID_ABI STREQUAL "x86_64")
-  list(APPEND RANDOMX_SOURCES ${RX}/jit_compiler_x86.cpp ${RX}/jit_compiler_x86_static.S)
-  add_compile_options(-maes -mssse3)
 endif()
 # armeabi-v7a: portable interpreter path (no JIT), still real RandomX.
 
