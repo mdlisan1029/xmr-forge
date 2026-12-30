@@ -178,7 +178,7 @@ class AndroidMiningService : Service() {
             .setContentTitle("XMR Forge — mining")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(com.xmrforge.R.drawable.ic_xmr_forge)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stopIntent)
             .setOngoing(true)
