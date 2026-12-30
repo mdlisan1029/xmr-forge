@@ -108,11 +108,16 @@ class AndroidMiningService : Service() {
     }
 
     private fun stopMining() {
-        try { engine?.stop() } catch (_: Throwable) {}; engine = null
+        // Clear callbacks' dependencies before stopping the engine: stop()
+        // emits one final stats update, which must not re-enter this method.
+        val activeEngine = engine
+        engine = null
+        val activeTelemetry = telemetry
+        telemetry = null
+        try { activeEngine?.stop() } catch (_: Throwable) {}
         try { wakeLock?.release() } catch (_: Exception) {}
         wakeLock = null
-        try { telemetry?.close() } catch (_: Throwable) {}
-        telemetry = null
+        try { activeTelemetry?.close() } catch (_: Throwable) {}
         lastStats = MiningStats(status = "Stopped")
         statsListener?.invoke(lastStats)
     }
