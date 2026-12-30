@@ -52,12 +52,19 @@ class AndroidMiningService : Service() {
                 val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 val memoryInfo = ActivityManager.MemoryInfo()
                 activityManager.getMemoryInfo(memoryInfo)
-                // RandomX light mode needs a shared 256 MB cache. Keep low-RAM
-                // phones to one worker to reduce OOM and thermal risk.
-                val maxThreads = if (memoryInfo.totalMem < 3L * 1024L * 1024L * 1024L) 1 else 8
-                val threads = requestedThreads.coerceAtMost(maxThreads)
+                // RandomX light mode shares a 256 MiB cache; each VM also has
+                // a large scratchpad. Base the cap on currently available RAM,
+                // reserve 512 MiB for Android/apps, and cap at 8 workers.
+                // This is a conservative estimate; native allocations can still fail.
+                val reserveBytes = 512L * 1024L * 1024L
+                val estimatedPerWorkerBytes = 320L * 1024L * 1024L
+                val memoryWorkers = ((memoryInfo.availMem - reserveBytes).coerceAtLeast(0L) /
+                    estimatedPerWorkerBytes).toInt().coerceAtLeast(1)
+                val maxThreads = minOf(Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+                    memoryWorkers, 8).coerceAtLeast(1)
+                val threads = requestedThreads.coerceIn(1, maxThreads)
                 if (threads != requestedThreads) {
-                    MinerLog.log("Thread count limited to $threads for device RAM safety (requested $requestedThreads)")
+                    MinerLog.log("Worker count limited to " + threads + " for available-RAM safety (requested " + requestedThreads + "; available=" + (memoryInfo.availMem / (1024 * 1024)) + " MiB; cap=" + maxThreads + ")")
                 }
                 val pool = Pool.ALL.firstOrNull { it.name == poolName } ?: Pool.SUPPORTXMR
                 startForegroundNotification("Starting miner…")
