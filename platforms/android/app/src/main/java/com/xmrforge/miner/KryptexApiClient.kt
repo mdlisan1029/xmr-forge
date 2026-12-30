@@ -35,7 +35,7 @@ object KryptexApiClient {
 
         val confirmed = balance.number("confirmed")
         val unconfirmed = balance.number("unconfirmed")
-        val total = balance.number("total") ?: if (confirmed != null && unconfirmed != null) confirmed + unconfirmed else null
+        val total = balance.number("total")
         val paid = stats?.number("paid")
         val unpaid = stats?.number("unpaid")
         val threshold = balance.number("threshold")

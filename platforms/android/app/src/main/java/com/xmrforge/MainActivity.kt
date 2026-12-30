@@ -187,7 +187,7 @@ class MainActivity : Activity() {
 
         // Header
         root.addView(headerRow(LineIcon.PICKAXE, "XMR Forge"))
-        root.addView(text("Real Monero mining · RandomX · v0.2.5", 13f, accent, bold = true).apply {
+        root.addView(text("Real Monero mining · RandomX · v0.3.0", 13f, accent, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
         root.addView(text(
@@ -272,6 +272,7 @@ class MainActivity : Activity() {
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                     updateMinWithdraw()
+                    refreshKryptexBalance()
                 }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             }
@@ -427,6 +428,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
         if (::miningAnimation.isInitialized) miningAnimation.active = false
     }
 
@@ -435,6 +437,10 @@ class MainActivity : Activity() {
         if (::miningAnimation.isInitialized &&
             ::minePage.isInitialized && minePage.visibility == View.VISIBLE) {
             miningAnimation.active = true
+        }
+        if (::walletPage.isInitialized && walletPage.visibility == View.VISIBLE) {
+            walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
+            walletRefreshHandler.post(walletRefreshRunnable)
         }
     }
 
@@ -672,6 +678,7 @@ class MainActivity : Activity() {
                 walletStatusView.setCompoundDrawables(
                     iconDrawable(LineIcon.CHECK, green, 15), null, null, null)
                 updateWalletSummary()
+                refreshKryptexBalance(force = true)
                 MinerLog.log("Wallet address saved from Wallet tab")
             }
         })

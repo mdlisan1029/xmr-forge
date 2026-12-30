@@ -2,9 +2,17 @@
 
 Open-source, native-first Monero mining platform for Android, Windows and Linux.
 
-> **Current status: Android miner source updated to v0.2.5; CI and real-device verification are still required.** The Android app uses RandomX light mode (vendored RandomX 1.2.1) and a Kotlin Stratum client. v0.2.5 adds RAM-aware worker limits and the XMR Forge mining emblem; v0.2.4 added explicit direct sockets (no system proxy), Nanopool TLS endpoints, sequential pool failover, session-aware reconnect workers, and a worker cap estimated from currently available RAM, reserving 512 MiB for Android/apps and budgeting about 320 MiB per worker (maximum 8). Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet. Do not treat a successful build or a “connected” label as proof of accepted shares; verify accepted shares on the selected pool. The Android Wallet tab does not yet fetch pool balances or payout history; it links to the selected pool's website and clearly labels live balance as unavailable in-app.
+> **Current status: Android miner source updated to v0.3.0; CI and real-device verification are still required.** The Android app uses RandomX light mode (vendored RandomX 1.2.1) and a Kotlin Stratum client. v0.2.5 adds RAM-aware worker limits and the XMR Forge mining emblem; v0.2.4 added explicit direct sockets (no system proxy), Nanopool TLS endpoints, sequential pool failover, session-aware reconnect workers, and a worker cap estimated from currently available RAM, reserving 512 MiB for Android/apps and budgeting about 320 MiB per worker (maximum 8). Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet. Do not treat a successful build or a “connected” label as proof of accepted shares; verify accepted shares on the selected pool. The Android Wallet tab now has a read-only Kryptex XMR API integration for confirmed/unconfirmed balance, paid/unpaid totals, payout threshold and recent payouts. API refreshes on demand and every 60 seconds while the Wallet tab is visible. The app checks the actual connected pool and suppresses Kryptex figures if mining is connected elsewhere. SupportXMR and Nanopool remain dashboard-only until their own API response schemas are verified.
 >
 > **Honest expectations:** hashrate and payout depend on the exact CPU, device cooling, worker count, pool scheme, network difficulty and fees. Do not rely on generic phone hashrate or earnings estimates. This project exists to learn how RandomX, stratum and pool mining actually work — building in public, real numbers, honest failures.
+
+## Wallet API scope
+
+- Kryptex only: `GET /xmr/api/v1/miner/balance/{address}`, `GET /xmr/api/v1/miner/payouts/{address}/stats`, and `GET /xmr/api/v1/miner/payouts/{address}`.
+- Public, read-only endpoints; no API key, seed phrase, or private key is requested.
+- Missing API fields remain unavailable; the app does not invent totals. A payout-history failure does not erase a successfully fetched balance.
+- The UI refreshes when opened, when the address/pool changes, manually, and every 60 seconds while visible.
+- Live figures are hidden if the miner reports a different active pool. Other pools are not queried by this adapter.
 
 ## Project principles
 
