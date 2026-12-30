@@ -67,7 +67,19 @@ class AndroidMiningService : Service() {
                 }
                 MinerLog.log("Mining service started ($threads thread(s), pool ${pool.name})")
                 MinerLog.log(MinerLog.deviceInfo())
-                try { engine?.stop() } catch (_: Throwable) {}
+                // A repeated Start must release the previous engine, wake lock,
+                // and telemetry listener before replacing them.
+                val previousEngine = engine
+                engine = null
+                try { previousEngine?.stop() } catch (_: Throwable) {}
+                try { wakeLock?.release() } catch (_: Throwable) {}
+                wakeLock = null
+                try { telemetry?.close() } catch (_: Throwable) {}
+                telemetry = null
+                telemetry = try { AndroidResourceTelemetry(this) } catch (e: Throwable) {
+                    MinerLog.log("Thermal telemetry unavailable: ${e.javaClass.simpleName}: ${e.message}")
+                    null
+                }
                 engine = MinerEngine(wallet, pool, threads) { stats ->
                     lastStats = stats
                     statsListener?.invoke(stats)
