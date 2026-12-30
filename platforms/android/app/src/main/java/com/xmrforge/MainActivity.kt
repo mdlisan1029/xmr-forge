@@ -437,14 +437,22 @@ class MainActivity : Activity() {
         startButton.alpha = if (stats.running) 0.45f else 1f
         stopButton.isEnabled = stats.running
         stopButton.alpha = if (stats.running) 1f else 0.45f
-        if (stats.running) {
-            statusPill.text = "MINING"
-            statusPill.setTextColor(green)
-            statusDot.setIconColor(green)
-        } else {
-            statusPill.text = "STOPPED"
-            statusPill.setTextColor(textDim)
-            statusDot.setIconColor(textDim)
+        when {
+            stats.connected -> {
+                statusPill.text = "MINING"
+                statusPill.setTextColor(green)
+                statusDot.setIconColor(green)
+            }
+            stats.running -> {
+                statusPill.text = "CONNECTING"
+                statusPill.setTextColor(Color.rgb(210, 153, 34))
+                statusDot.setIconColor(Color.rgb(210, 153, 34))
+            }
+            else -> {
+                statusPill.text = "STOPPED"
+                statusPill.setTextColor(textDim)
+                statusDot.setIconColor(textDim)
+            }
         }
     }
 
