@@ -34,7 +34,7 @@ import com.xmrforge.platform.AndroidMiningService
 import java.util.Locale
 
 /**
- * XMR Forge v0.2.1 — real Monero (RandomX) pool mining for education & learning.
+ * XMR Forge v0.2.2 — real Monero (RandomX) pool mining for education & learning.
  * Mining starts only when the user taps Start with their own wallet address.
  */
 class MainActivity : Activity() {
@@ -53,6 +53,14 @@ class MainActivity : Activity() {
     private lateinit var logScroll: ScrollView
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
+    private lateinit var minePage: ScrollView
+    private lateinit var walletPage: ScrollView
+    private lateinit var mineTabButton: Button
+    private lateinit var walletTabButton: Button
+    private lateinit var walletSummaryView: TextView
+    private lateinit var walletStatusView: TextView
+    private lateinit var walletSharesView: TextView
+    private lateinit var minWithdrawView: TextView
     private var threads = 1
 
     private val bg = Color.rgb(13, 17, 23)
@@ -122,12 +130,12 @@ class MainActivity : Activity() {
 
         // Header
         root.addView(text("⛏️ XMR Forge", 28f, textMain, bold = true).apply { gravity = Gravity.CENTER })
-        root.addView(text("Real Monero mining · RandomX · v0.2.1", 13f, accent, bold = true).apply {
+        root.addView(text("Real Monero mining · RandomX · v0.2.2", 13f, accent, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
         root.addView(text(
-            "শেখার জন্য (education) — ফোনে আয় প্রায় শূন্য, low-end ফোনে ~20–200 H/s। " +
-                "Only your public wallet address — never a seed phrase.",
+            "For education and learning — a phone earns almost nothing, " +
+                "a low-end phone does ~20-200 H/s. Only your public wallet address — never a seed phrase.",
             13f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), 0) })
 
         // Hashrate hero card
@@ -179,19 +187,11 @@ class MainActivity : Activity() {
 
         // Controls card
         val controls = cardLayout()
-        controls.addView(text("Wallet address (আপনার Monero address)", 13f, textDim, bold = true))
-        walletInput = EditText(this).apply {
-            hint = "4… (95 characters)"
-            setHintTextColor(textDim); setTextColor(textMain); textSize = 13f
-            inputType = InputType.TYPE_CLASS_TEXT
-            background = rounded(Color.rgb(13, 17, 23))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            setText(prefs.getString("wallet", ""))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-        }
-        controls.addView(walletInput)
+        controls.addView(text("Wallet", 13f, textDim, bold = true))
+        walletSummaryView = text("", 13f, textMain).apply { setPadding(0, dp(6), 0, 0) }
+        controls.addView(walletSummaryView)
+        controls.addView(text("Set your address in the Wallet tab below.", 12f, textDim)
+            .apply { setPadding(0, dp(4), 0, 0) })
 
         controls.addView(text("Pool", 13f, textDim, bold = true).apply { setPadding(0, dp(14), 0, dp(6)) })
         poolSpinner = Spinner(this).apply {
@@ -199,6 +199,12 @@ class MainActivity : Activity() {
                 Pool.ALL.map { "${it.name} (${it.host}:${it.port})" })
             background = rounded(Color.rgb(13, 17, 23))
             setPadding(dp(8), dp(6), dp(8), dp(6))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    updateMinWithdraw()
+                }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
         }
         controls.addView(poolSpinner)
 
@@ -212,15 +218,15 @@ class MainActivity : Activity() {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                     threads = value + 1
                     threadLabel.text = "Threads: $threads of $cores cores" +
-                        if (threads > 2) "  ⚠️ বেশি heat হবে" else ""
+                        if (threads > 2) "  ⚠️ more heat" else ""
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         })
         controls.addView(text(
-            "⚠️ ফোন গরম হবে, battery drain হবে। Charger লাগিয়ে, বাতাস চলাচল করে এমন জায়গায় রাখুন। " +
-                "2GB RAM ফোনে 1 thread-ই ভালো। Critical temperature-এ app নিজে stop হবে।",
+            "Warning: the phone will heat up and drain battery. Keep it plugged in, in a ventilated place. " +
+                "On a 2GB RAM phone, 1 thread is best. The app stops itself at critical temperature.",
             12f, Color.rgb(210, 153, 34)))
         root.addView(controls)
 
@@ -256,7 +262,7 @@ class MainActivity : Activity() {
         // Log console
         val logCard = cardLayout()
         val logHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        logHeader.addView(text("Log (কী হচ্ছে এখানে দেখুন)", 13f, textDim, bold = true),
+        logHeader.addView(text("Log", 13f, textDim, bold = true),
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         logHeader.addView(Button(this).apply {
             text = "Copy log"; textSize = 12f; setTextColor(accent)
@@ -281,18 +287,46 @@ class MainActivity : Activity() {
         root.addView(logCard)
 
         root.addView(text(
-            "\nHow it works: app pool-এ connect করে block template নেয়, CPU RandomX hash খোঁজে " +
-                "যেটা pool target মেটায়। Accepted share = real work-এর প্রমাণ। Payout pool-এর minimum " +
-                "(SupportXMR ~0.01 XMR) — ফোনে সেখানে পৌঁছাতে অনেক সময় লাগবে। এটা learning tool, income নয়।",
+            "\nHow it works: the app connects to a pool, gets a block template, and the CPU searches " +
+                "for a RandomX hash that meets the pool target. An accepted share is proof of real work. " +
+                "Payout needs the pool minimum (SupportXMR ~0.01 XMR) - a phone takes a very long time to " +
+                "reach it. This is a learning tool, not income.",
             12f, textDim))
 
-        setContentView(ScrollView(this).apply {
+        minePage = ScrollView(this).apply {
             setBackgroundColor(bg)
             addView(root)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        walletPage = buildWalletPage(prefs.getString("wallet", "") ?: "")
+        walletPage.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        walletPage.visibility = View.GONE
+
+        mineTabButton = tabButton("⛏  Mine") { selectTab(false) }
+        walletTabButton = tabButton("👛  Wallet") { selectTab(true) }
+        val bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(card)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(mineTabButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = dp(4) })
+            addView(walletTabButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(4) })
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            addView(minePage)
+            addView(walletPage)
+            addView(bottomNav)
         })
+        selectTab(false)
+        updateWalletSummary()
 
         MinerLog.listener = { snapshot -> runOnUiThread { showLog(snapshot) } }
-        MinerLog.log("XMR Forge v0.2.1 opened")
+        MinerLog.log("XMR Forge v0.2.2 opened")
         MinerLog.log(MinerLog.deviceInfo() +
             String.format(Locale.US, ", RAM: %.1f GB", totalRamGb))
         RandomXBridge.loadError?.let { MinerLog.log("ERROR: $it") }
@@ -323,6 +357,10 @@ class MainActivity : Activity() {
         val up = stats.uptimeSec
         uptimeView.text = String.format(Locale.US, "%d:%02d:%02d", up / 3600, (up % 3600) / 60, up % 60)
         hashesView.text = String.format(Locale.US, "Hashes computed: %,d", stats.hashes)
+        if (::walletSharesView.isInitialized) {
+            walletSharesView.text = String.format(Locale.US,
+                "Accepted shares this session: %,d", stats.accepted)
+        }
         startButton.isEnabled = !stats.running
         startButton.alpha = if (stats.running) 0.45f else 1f
         stopButton.isEnabled = stats.running
@@ -336,11 +374,156 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun tabButton(label: String, onTap: () -> Unit): Button = Button(this).apply {
+        text = label
+        textSize = 16f
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, dp(10), 0, dp(10))
+        setOnClickListener { onTap() }
+    }
+
+    private fun selectTab(wallet: Boolean) {
+        minePage.visibility = if (wallet) View.GONE else View.VISIBLE
+        walletPage.visibility = if (wallet) View.VISIBLE else View.GONE
+        mineTabButton.background = rounded(if (wallet) Color.rgb(33, 38, 45) else accent,
+            if (wallet) border else accent, 12)
+        mineTabButton.setTextColor(if (wallet) textDim else Color.WHITE)
+        walletTabButton.background = rounded(if (wallet) accent else Color.rgb(33, 38, 45),
+            if (wallet) accent else border, 12)
+        walletTabButton.setTextColor(if (wallet) Color.WHITE else textDim)
+        if (wallet) updateMinWithdraw()
+    }
+
+    private fun updateWalletSummary() {
+        val wallet = if (::walletInput.isInitialized) walletInput.text.toString().trim() else ""
+        walletSummaryView.text = when {
+            wallet.isEmpty() -> "No wallet address set yet"
+            wallet.length > 16 -> wallet.take(8) + "…" + wallet.takeLast(8)
+            else -> wallet
+        }
+    }
+
+    private fun updateMinWithdraw() {
+        if (!::minWithdrawView.isInitialized || !::poolSpinner.isInitialized) return
+        val pool = Pool.ALL[poolSpinner.selectedItemPosition]
+        minWithdrawView.text = when (pool.name) {
+            "SupportXMR" -> "Minimum withdraw: ~0.01 XMR (SupportXMR pool minimum)"
+            else -> "Minimum withdraw: set by the ${pool.name} pool — check the pool website"
+        }
+    }
+
+    private fun buildWalletPage(savedWallet: String): ScrollView {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(dp(16), dp(20), dp(16), dp(24))
+        }
+        page.addView(text("👛 Wallet", 28f, textMain, bold = true).apply { gravity = Gravity.CENTER })
+        page.addView(text("Your Monero wallet", 13f, accent, bold = true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
+        })
+
+        // Balance card
+        val balanceCard = cardLayout().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        balanceCard.addView(text("TOTAL MINED", 11f, textDim, bold = true).apply { gravity = Gravity.CENTER })
+        balanceCard.addView(text("0.00000000 XMR", 34f, textMain, bold = true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+        })
+        balanceCard.addView(text(
+            "Estimated on this device. Your real balance is held by the pool — " +
+                "check it on the pool website with your address.",
+            12f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(6), dp(8), 0) })
+        walletSharesView = text("Accepted shares this session: 0", 13f, textDim).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
+        }
+        balanceCard.addView(walletSharesView)
+        minWithdrawView = text("", 13f, Color.rgb(210, 153, 34), bold = true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
+        }
+        balanceCard.addView(minWithdrawView)
+        page.addView(balanceCard)
+
+        // Address card
+        val addressCard = cardLayout()
+        addressCard.addView(text("Wallet address (your Monero address)", 13f, textDim, bold = true))
+        walletInput = EditText(this).apply {
+            hint = "4… (95 characters)"
+            setHintTextColor(textDim); setTextColor(textMain); textSize = 13f
+            inputType = InputType.TYPE_CLASS_TEXT
+            background = rounded(Color.rgb(13, 17, 23))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setText(savedWallet)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        addressCard.addView(walletInput)
+        walletStatusView = text(
+            if (savedWallet.isNotEmpty() && MoneroAddress.isValid(savedWallet))
+                "✓ Address saved and valid" else "Paste your full public address, then tap Save.",
+            12f, textDim).apply { setPadding(0, dp(8), 0, 0) }
+        addressCard.addView(walletStatusView)
+        addressCard.addView(Button(this).apply {
+            text = "Save address"
+            textSize = 16f; setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(accent, accent, 14)
+            setPadding(0, dp(12), 0, dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+            setOnClickListener {
+                val wallet = walletInput.text.toString().trim()
+                if (!MoneroAddress.isValid(wallet)) {
+                    walletStatusView.text =
+                        "✗ Invalid Monero address — full public address, 95 characters, starts with 4 or 8."
+                    walletStatusView.setTextColor(red)
+                    return@setOnClickListener
+                }
+                getSharedPreferences("xmrforge", MODE_PRIVATE).edit()
+                    .putString("wallet", wallet).apply()
+                walletStatusView.text = "✓ Address saved and valid"
+                walletStatusView.setTextColor(green)
+                updateWalletSummary()
+                MinerLog.log("Wallet address saved from Wallet tab")
+            }
+        })
+        addressCard.addView(Button(this).apply {
+            text = "Copy address"
+            textSize = 15f; setTextColor(textMain)
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(Color.rgb(33, 38, 45), border, 14)
+            setPadding(0, dp(11), 0, dp(11))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+            setOnClickListener {
+                val wallet = walletInput.text.toString().trim()
+                if (wallet.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "No address to copy", Toast.LENGTH_SHORT).show()
+                } else copyToClipboard("Monero address", wallet)
+            }
+        })
+        page.addView(addressCard)
+
+        page.addView(text(
+            "\nFor education and learning only. A phone earns almost nothing and reaching the " +
+                "pool minimum withdraw can take a very long time. Only ever enter your public " +
+                "wallet address — never a seed phrase or private key.",
+            12f, textDim))
+
+        return ScrollView(this).apply {
+            setBackgroundColor(bg)
+            addView(page)
+        }
+    }
+
     private fun onStartTapped() {
         try {
             val wallet = walletInput.text.toString().trim()
             if (!MoneroAddress.isValid(wallet)) {
-                statusView.text = "Status: invalid Monero address — full public address দিন (4 বা 8 দিয়ে শুরু, 95 characters)।"
+                statusView.text = "Status: invalid Monero address - enter your full public address (starts with 4 or 8, 95 characters). Set it in the Wallet tab."
                 MinerLog.log("Start blocked: invalid wallet address (length ${wallet.length})")
                 return
             }
@@ -357,12 +540,12 @@ class MainActivity : Activity() {
                 .putString("wallet", wallet).putInt("threads", threads).apply()
             val pool = Pool.ALL[poolSpinner.selectedItemPosition]
             MinerLog.log("Start tapped: pool=${pool.name}, threads=$threads")
-            MinerLog.log("RandomX cache (256 MB) তৈরি হতে slow ফোনে 1-3 minute লাগতে পারে — অপেক্ষা করুন, app বন্ধ করবেন না।")
+            MinerLog.log("Building the RandomX cache (256 MB) can take 1-3 minutes on a slow phone - please wait, do not close the app.")
             AndroidMiningService.startFromUserAction(this, wallet, pool, threads)
             statusView.text = "Status: starting…"
         } catch (e: Throwable) {
             MinerLog.log("Start error: ${e.javaClass.simpleName}: ${e.message}")
-            statusView.text = "Status: error — ${e.message} (log দেখুন)"
+            statusView.text = "Status: error - ${e.message} (see log)"
         }
     }
 
@@ -371,8 +554,8 @@ class MainActivity : Activity() {
         MinerLog.clearCrash(this)
         MinerLog.log("Previous crash detected — report shown")
         AlertDialog.Builder(this)
-            .setTitle("আগের বার app crash করেছিল")
-            .setMessage("নিচের report-টা Copy করে পাঠান, তাহলে exact কারণ fix করা যাবে:\n\n" +
+            .setTitle("The app crashed last time")
+            .setMessage("Copy the report below and send it so the exact cause can be fixed:\n\n" +
                 crash.take(3000))
             .setPositiveButton("Copy report") { _, _ -> copyToClipboard("XMR Forge crash", crash) }
             .setNegativeButton("Close", null)
