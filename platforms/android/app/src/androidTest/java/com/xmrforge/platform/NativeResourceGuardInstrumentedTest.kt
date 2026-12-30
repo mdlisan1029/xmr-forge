@@ -89,7 +89,6 @@ class NativeResourceGuardInstrumentedTest {
             cpuPercent = null,
             thermalStatus = AndroidThermalStatus.Normal,
             batteryTempC = null,
-            batteryTempC = null,
         )
 
         assertEquals(
