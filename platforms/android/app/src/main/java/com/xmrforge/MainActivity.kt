@@ -724,6 +724,8 @@ class MainActivity : Activity() {
         }
         val wallet = walletInput.text.toString().trim()
         if (!MoneroAddress.isValid(wallet)) {
+            poolApiGeneration++
+            poolApiLoading = false
             poolApiStatusView.text = "Enter and save a valid Monero address to load Kryptex data."
             poolApiDataView.text = "No wallet balance available."
             return
@@ -768,6 +770,7 @@ class MainActivity : Activity() {
                     }
                 }
                 poolApiDataView.text = if (lines.isEmpty()) "Kryptex API responded, but no recognized balance fields were returned. No amount is estimated." else lines.joinToString("\n")
+                if (result.statsError != null) poolApiStatusView.text = poolApiStatusView.text.toString() + " · payout stats unavailable"
                 if (result.payoutsError != null) poolApiStatusView.text = poolApiStatusView.text.toString() + " · payout list unavailable"
             }
         }.start()

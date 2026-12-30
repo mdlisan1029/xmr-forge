@@ -22,6 +22,7 @@ object KryptexApiClient {
         val payouts: List<Payout> = emptyList(),
         val fetchedAt: Long = System.currentTimeMillis(),
         val payoutsError: String? = null,
+        val statsError: String? = null,
         val error: String? = null
     )
 
@@ -60,7 +61,8 @@ object KryptexApiClient {
         return Result(
             confirmed = confirmed, unconfirmed = unconfirmed, total = total,
             paid = paid, unpaid = unpaid, threshold = threshold, payouts = payouts,
-            payoutsError = if (payoutPayload == null) "Payout history endpoint unavailable" else null
+            payoutsError = if (payoutPayload == null) "Payout history endpoint unavailable" else null,
+            statsError = if (stats == null) "Payout stats endpoint unavailable" else null
         )
     }
 
