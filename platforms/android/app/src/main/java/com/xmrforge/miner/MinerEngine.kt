@@ -368,22 +368,28 @@ class MinerEngine(
                         ((nonce shr 16) and 0xFF).toByte(),
                         ((nonce shr 24) and 0xFF).toByte()
                     )
-                    send(
-                        JSONObject()
-                            .put("id", requestId.getAndIncrement())
-                            .put("jsonrpc", "2.0")
-                            .put("method", "submit")
-                            .put(
-                                "params",
-                                JSONObject()
-                                    .put("id", job.sessionId)
-                                    .put("job_id", job.id)
-                                    .put("nonce", bytesToHex(nonceBytes))
-                                    .put("result", bytesToHex(hash))
-                            )
-                    )
-                    status = "Share submitted…"
-                    MinerLog.log("Share found and submitted to ${activePool.name}")
+                    try {
+                        send(
+                            JSONObject()
+                                .put("id", requestId.getAndIncrement())
+                                .put("jsonrpc", "2.0")
+                                .put("method", "submit")
+                                .put(
+                                    "params",
+                                    JSONObject()
+                                        .put("id", job.sessionId)
+                                        .put("job_id", job.id)
+                                        .put("nonce", bytesToHex(nonceBytes))
+                                        .put("result", bytesToHex(hash))
+                                )
+                        )
+                        status = "Share submitted…"
+                        MinerLog.log("Share found and submitted to ${activePool.name}")
+                    } catch (e: IOException) {
+                        // A broken socket must not permanently kill a worker;
+                        // the Stratum loop will reconnect and publish a new job.
+                        MinerLog.log("Share submit deferred: ${e.message}")
+                    }
                 }
                 nonce += threadCount.coerceAtLeast(1)
             }
