@@ -9,6 +9,8 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@drawable/ic_xmr_forge"
+        android:roundIcon="@drawable/ic_xmr_forge"
         android:largeHeap="true"
         android:label="XMR Forge"
         android:supportsRtl="true"
