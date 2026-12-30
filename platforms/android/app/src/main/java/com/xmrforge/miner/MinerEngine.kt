@@ -273,8 +273,9 @@ class MinerEngine(
         if (seed.isEmpty()) throw IOException("Pool job has no RandomX seed_hash")
 
         val targetBytes = hexToBytes(jobJson.getString("target"))
-        if (targetBytes.isEmpty() || targetBytes.size > 8) {
-            throw IOException("Pool supplied an invalid target")
+        // Monero's standard Stratum target is a 32-bit little-endian value.
+        if (targetBytes.size != 4) {
+            throw IOException("Pool supplied an unsupported target width: ${targetBytes.size} bytes")
         }
         var target = 0L
         for (i in targetBytes.indices) {
