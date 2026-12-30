@@ -35,7 +35,7 @@ import com.xmrforge.platform.AndroidMiningService
 import java.util.Locale
 
 /**
- * XMR Forge v0.2.3 — real Monero (RandomX) pool mining for education & learning.
+ * XMR Forge v0.2.5 — real Monero (RandomX) pool mining for education & learning.
  * Mining starts only when the user taps Start with their own wallet address.
  */
 class MainActivity : Activity() {
@@ -169,7 +169,7 @@ class MainActivity : Activity() {
 
         // Header
         root.addView(headerRow(LineIcon.PICKAXE, "XMR Forge"))
-        root.addView(text("Real Monero mining · RandomX · v0.2.3", 13f, accent, bold = true).apply {
+        root.addView(text("Real Monero mining · RandomX · v0.2.5", 13f, accent, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
         root.addView(text(
