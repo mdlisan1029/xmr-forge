@@ -359,7 +359,8 @@ class MinerEngine(
                 val latest = currentJob
                 if (meetsTarget(hash, job.target) &&
                     connected.get() &&
-                    latest?.id == job.id &&
+                    latest != null &&
+                    latest.id == job.id &&
                     latest.sessionId == job.sessionId
                 ) {
                     val nonceBytes = byteArrayOf(
