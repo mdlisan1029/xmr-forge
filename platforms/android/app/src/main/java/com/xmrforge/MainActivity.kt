@@ -19,6 +19,7 @@ import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -127,7 +128,11 @@ class MainActivity : Activity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(LineIconView(this@MainActivity, icon, accent, dp(30)))
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_xmr_forge)
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                contentDescription = "XMR Forge mining logo"
+            })
             addView(View(this@MainActivity), LinearLayout.LayoutParams(dp(10), 1))
             addView(text(title, 28f, textMain, bold = true))
         }
