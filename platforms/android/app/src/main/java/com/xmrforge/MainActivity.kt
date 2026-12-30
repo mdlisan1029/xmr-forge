@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var walletSharesView: TextView
     private lateinit var minWithdrawView: TextView
     private var threads = 1
+    private var safeMaxThreads = 1
 
     private val bg = Color.rgb(13, 17, 23)
     private val card = Color.rgb(22, 27, 34)
@@ -146,8 +147,14 @@ class MainActivity : Activity() {
             (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
             info.totalMem / (1024.0 * 1024 * 1024)
         } catch (_: Throwable) { 0.0 }
-        val defaultThreads = if (totalRamGb in 0.1..2.6) 1 else minOf(2, cores)
-        threads = prefs.getInt("threads", defaultThreads).coerceIn(1, cores)
+        val availableRamBytes = try {
+            val info = ActivityManager.MemoryInfo()
+            (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+            info.availMem
+        } catch (_: Throwable) { 768L * 1024L * 1024L }
+        safeMaxThreads = workerLimit(cores, availableRamBytes)
+        val defaultThreads = minOf(safeMaxThreads, maxOf(1, cores - 1))
+        threads = prefs.getInt("threads", defaultThreads).coerceIn(1, safeMaxThreads)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -248,7 +255,7 @@ class MainActivity : Activity() {
         }
         controls.addView(poolSpinner)
 
-        threadLabel = text("Threads: $threads of $cores cores", 13f, textDim, bold = true)
+        threadLabel = text("Workers: $threads (recommended limit: $safeMaxThreads)", 13f, textDim, bold = true)
         heatIcon = LineIconView(this, LineIcon.WARNING, Color.rgb(210, 153, 34), dp(16)).apply {
             visibility = View.GONE
         }
@@ -265,11 +272,11 @@ class MainActivity : Activity() {
             })
         })
         controls.addView(SeekBar(this).apply {
-            max = (cores - 1).coerceAtLeast(0); progress = threads - 1
+            max = (safeMaxThreads - 1).coerceAtLeast(0); progress = threads - 1
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                     threads = value + 1
-                    threadLabel.text = "Threads: $threads of $cores cores"
+                    threadLabel.text = "Workers: $threads (recommended limit: $safeMaxThreads)"
                     val hot = threads > 2
                     heatIcon.visibility = if (hot) View.VISIBLE else View.GONE
                     (heatIcon.tag as? View)?.visibility = if (hot) View.VISIBLE else View.GONE
@@ -279,8 +286,9 @@ class MainActivity : Activity() {
             })
         })
         controls.addView(text(
-            "Warning: the phone will heat up and drain battery. Keep it plugged in, in a ventilated place. " +
-                "On a 2GB RAM phone, 1 thread is best. The app stops itself at critical temperature.",
+            "Worker guidance: 1-2 workers is a conservative starting point; 2-4 may suit devices " +
+                "with more free RAM and CPU capacity. More workers are not always faster. The app " +
+                "limits the selectable count using currently available memory; heat and battery use increase.",
             12f, Color.rgb(210, 153, 34)))
         root.addView(controls)
 
@@ -384,7 +392,7 @@ class MainActivity : Activity() {
         updateWalletSummary()
 
         MinerLog.listener = { snapshot -> runOnUiThread { showLog(snapshot) } }
-        MinerLog.log("XMR Forge v0.2.3 opened")
+        MinerLog.log("XMR Forge v0.2.5 opened; worker limit=$safeMaxThreads")
         MinerLog.log(MinerLog.deviceInfo() +
             String.format(Locale.US, ", RAM: %.1f GB", totalRamGb))
         RandomXBridge.loadError?.let { MinerLog.log("ERROR: $it") }
@@ -647,6 +655,19 @@ class MainActivity : Activity() {
             MinerLog.log("Start error: ${e.javaClass.simpleName}: ${e.message}")
             statusView.text = "Status: error - ${e.message} (see log)"
         }
+    }
+
+    /**
+     * RandomX light mode shares a 256 MiB cache; each worker also needs a
+     * substantial scratchpad. Reserve memory for Android/UI and cap at 8.
+     * This is a conservative estimate, not a guarantee against OOM.
+     */
+    private fun workerLimit(cores: Int, availableBytes: Long): Int {
+        val reserve = 512L * 1024L * 1024L
+        val estimatedPerWorker = 320L * 1024L * 1024L
+        val memoryWorkers = ((availableBytes - reserve).coerceAtLeast(0L) / estimatedPerWorker)
+            .toInt().coerceAtLeast(1)
+        return minOf(cores.coerceAtLeast(1), memoryWorkers, 8).coerceAtLeast(1)
     }
 
     private fun showPendingCrash() {
