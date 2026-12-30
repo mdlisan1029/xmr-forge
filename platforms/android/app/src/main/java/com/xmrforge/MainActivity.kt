@@ -7,6 +7,8 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -173,8 +175,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
         root.addView(text(
-            "For education and learning — a phone earns almost nothing, " +
-                "a low-end phone does ~20-200 H/s. Only your public wallet address — never a seed phrase.",
+            "For education and learning. Actual hashrate and payout depend on your device and pool. " +
+                "Only enter your public wallet address — never a seed phrase or private key.",
             13f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), 0) })
 
         // Mining animation (pickaxe + rock, Canvas; runs while mining, gentle idle pulse)
@@ -358,10 +360,9 @@ class MainActivity : Activity() {
         root.addView(logCard)
 
         root.addView(text(
-            "\nHow it works: the app connects to a pool, gets a block template, and the CPU searches " +
-                "for a RandomX hash that meets the pool target. An accepted share is proof of real work. " +
-                "Payout needs the pool minimum (SupportXMR ~0.01 XMR) - a phone takes a very long time to " +
-                "reach it. This is a learning tool, not income.",
+            "\nHow it works: the app submits valid RandomX shares to the selected pool. " +
+                "The pool calculates your balance and handles payouts under its own current rules. " +
+                "This app does not hold funds or initiate withdrawals.",
             12f, textDim))
 
         minePage = ScrollView(this).apply {
@@ -511,8 +512,10 @@ class MainActivity : Activity() {
         if (!::minWithdrawView.isInitialized || !::poolSpinner.isInitialized) return
         val pool = Pool.ALL[poolSpinner.selectedItemPosition]
         minWithdrawView.text = when (pool.name) {
-            "SupportXMR" -> "Minimum withdraw: ~0.01 XMR (SupportXMR pool minimum)"
-            else -> "Minimum withdraw: set by the ${pool.name} pool — check the pool website"
+            "Kryptex Singapore" ->
+                "Kryptex currently lists a 0.01 XMR minimum payout. Payouts are automatic when the threshold is met; verify current settings on its site."
+            else ->
+                "${pool.name}: payout threshold, fees and schedule are controlled by the pool. Check its current payout policy."
         }
     }
 
@@ -527,15 +530,17 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
 
-        // Balance card
+        // Pool balance is deliberately not fabricated: it is held and calculated by the pool.
         val balanceCard = cardLayout().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        balanceCard.addView(text("TOTAL MINED", 11f, textDim, bold = true).apply { gravity = Gravity.CENTER })
-        balanceCard.addView(text("0.00000000 XMR", 34f, textMain, bold = true).apply {
+        balanceCard.addView(text("POOL-REPORTED BALANCE", 11f, textDim, bold = true).apply {
+            gravity = Gravity.CENTER
+        })
+        balanceCard.addView(text("Not loaded in app", 24f, textMain, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
         })
         balanceCard.addView(text(
-            "Estimated on this device. Your real balance is held by the pool — " +
-                "check it on the pool website with your address.",
+            "Your actual unpaid balance, paid total and payout history are held by the selected pool. " +
+                "Use the pool dashboard below to view the live figures for this address.",
             12f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(6), dp(8), 0) })
         walletSharesView = text("Accepted shares this session: 0", 13f, textDim).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
@@ -546,6 +551,39 @@ class MainActivity : Activity() {
         }
         balanceCard.addView(minWithdrawView)
         page.addView(balanceCard)
+
+        page.addView(Button(this).apply {
+            text = "Open selected pool dashboard"
+            textSize = 15f; setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(accent, accent, 14)
+            setPadding(0, dp(12), 0, dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+            setOnClickListener {
+                val wallet = walletInput.text.toString().trim()
+                if (!MoneroAddress.isValid(wallet)) {
+                    Toast.makeText(this@MainActivity, "Save a valid Monero address first", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val pool = Pool.ALL[poolSpinner.selectedItemPosition]
+                val url = when (pool.name) {
+                    "SupportXMR" -> "https://www.supportxmr.com/"
+                    "Nanopool Asia", "Nanopool EU" -> "https://xmr.nanopool.org/"
+                    else -> "https://pool.kryptex.com/xmr"
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    Toast.makeText(this@MainActivity,
+                        "Search your saved wallet address on the pool site",
+                        Toast.LENGTH_LONG).show()
+                } catch (e: Throwable) {
+                    Toast.makeText(this@MainActivity, "Could not open pool website: ${e.message}",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        })
 
         // Address card
         val addressCard = cardLayout()
@@ -621,9 +659,9 @@ class MainActivity : Activity() {
         page.addView(addressCard)
 
         page.addView(text(
-            "\nFor education and learning only. A phone earns almost nothing and reaching the " +
-                "pool minimum withdraw can take a very long time. Only ever enter your public " +
-                "wallet address — never a seed phrase or private key.",
+            "\nWithdrawals are not initiated by this app. Pools pay according to their own " +
+                "current payout conditions; thresholds, timing and fees vary and can change. " +
+                "Only enter your public wallet address — never a seed phrase or private key.",
             12f, textDim))
 
         return ScrollView(this).apply {
