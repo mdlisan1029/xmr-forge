@@ -7,24 +7,30 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.xmrforge.miner.KryptexApiClient
 import com.xmrforge.miner.MinerLog
 import com.xmrforge.miner.MiningStats
 import com.xmrforge.miner.MoneroAddress
@@ -34,7 +40,7 @@ import com.xmrforge.platform.AndroidMiningService
 import java.util.Locale
 
 /**
- * XMR Forge v0.2.3 — real Monero (RandomX) pool mining for education & learning.
+ * XMR Forge v0.2.5 — real Monero (RandomX) pool mining for education & learning.
  * Mining starts only when the user taps Start with their own wallet address.
  */
 class MainActivity : Activity() {
@@ -64,7 +70,21 @@ class MainActivity : Activity() {
     private lateinit var walletStatusView: TextView
     private lateinit var walletSharesView: TextView
     private lateinit var minWithdrawView: TextView
+    private lateinit var poolApiDataView: TextView
+    private lateinit var poolApiStatusView: TextView
+    private var poolApiLoading = false
+    private var poolApiGeneration = 0
+    private val walletRefreshHandler = Handler(Looper.getMainLooper())
+    private val walletRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (::walletPage.isInitialized && walletPage.visibility == View.VISIBLE) {
+                refreshKryptexBalance()
+                walletRefreshHandler.postDelayed(this, 60_000L)
+            }
+        }
+    }
     private var threads = 1
+    private var safeMaxThreads = 1
 
     private val bg = Color.rgb(13, 17, 23)
     private val card = Color.rgb(22, 27, 34)
@@ -126,7 +146,11 @@ class MainActivity : Activity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(LineIconView(this@MainActivity, icon, accent, dp(30)))
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_xmr_forge)
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                contentDescription = "XMR Forge mining logo"
+            })
             addView(View(this@MainActivity), LinearLayout.LayoutParams(dp(10), 1))
             addView(text(title, 28f, textMain, bold = true))
         }
@@ -146,8 +170,14 @@ class MainActivity : Activity() {
             (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
             info.totalMem / (1024.0 * 1024 * 1024)
         } catch (_: Throwable) { 0.0 }
-        val defaultThreads = if (totalRamGb in 0.1..2.6) 1 else minOf(2, cores)
-        threads = prefs.getInt("threads", defaultThreads).coerceIn(1, cores)
+        val availableRamBytes = try {
+            val info = ActivityManager.MemoryInfo()
+            (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+            info.availMem
+        } catch (_: Throwable) { 768L * 1024L * 1024L }
+        safeMaxThreads = workerLimit(cores, availableRamBytes)
+        val defaultThreads = minOf(safeMaxThreads, maxOf(1, cores - 1))
+        threads = prefs.getInt("threads", defaultThreads).coerceIn(1, safeMaxThreads)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -157,12 +187,12 @@ class MainActivity : Activity() {
 
         // Header
         root.addView(headerRow(LineIcon.PICKAXE, "XMR Forge"))
-        root.addView(text("Real Monero mining · RandomX · v0.2.3", 13f, accent, bold = true).apply {
+        root.addView(text("Real Monero mining · RandomX · v0.3.0", 13f, accent, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
         root.addView(text(
-            "For education and learning — a phone earns almost nothing, " +
-                "a low-end phone does ~20-200 H/s. Only your public wallet address — never a seed phrase.",
+            "For education and learning. Actual hashrate and payout depend on your device and pool. " +
+                "Only enter your public wallet address — never a seed phrase or private key.",
             13f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), 0) })
 
         // Mining animation (pickaxe + rock, Canvas; runs while mining, gentle idle pulse)
@@ -242,13 +272,14 @@ class MainActivity : Activity() {
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                     updateMinWithdraw()
+                    refreshKryptexBalance()
                 }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             }
         }
         controls.addView(poolSpinner)
 
-        threadLabel = text("Threads: $threads of $cores cores", 13f, textDim, bold = true)
+        threadLabel = text("Workers: $threads (recommended limit: $safeMaxThreads)", 13f, textDim, bold = true)
         heatIcon = LineIconView(this, LineIcon.WARNING, Color.rgb(210, 153, 34), dp(16)).apply {
             visibility = View.GONE
         }
@@ -265,11 +296,11 @@ class MainActivity : Activity() {
             })
         })
         controls.addView(SeekBar(this).apply {
-            max = (cores - 1).coerceAtLeast(0); progress = threads - 1
+            max = (safeMaxThreads - 1).coerceAtLeast(0); progress = threads - 1
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                     threads = value + 1
-                    threadLabel.text = "Threads: $threads of $cores cores"
+                    threadLabel.text = "Workers: $threads (recommended limit: $safeMaxThreads)"
                     val hot = threads > 2
                     heatIcon.visibility = if (hot) View.VISIBLE else View.GONE
                     (heatIcon.tag as? View)?.visibility = if (hot) View.VISIBLE else View.GONE
@@ -279,8 +310,9 @@ class MainActivity : Activity() {
             })
         })
         controls.addView(text(
-            "Warning: the phone will heat up and drain battery. Keep it plugged in, in a ventilated place. " +
-                "On a 2GB RAM phone, 1 thread is best. The app stops itself at critical temperature.",
+            "Worker guidance: 1-2 workers is a conservative starting point; 2-4 may suit devices " +
+                "with more free RAM and CPU capacity. More workers are not always faster. The app " +
+                "limits the selectable count using currently available memory; heat and battery use increase.",
             12f, Color.rgb(210, 153, 34)))
         root.addView(controls)
 
@@ -345,10 +377,9 @@ class MainActivity : Activity() {
         root.addView(logCard)
 
         root.addView(text(
-            "\nHow it works: the app connects to a pool, gets a block template, and the CPU searches " +
-                "for a RandomX hash that meets the pool target. An accepted share is proof of real work. " +
-                "Payout needs the pool minimum (SupportXMR ~0.01 XMR) - a phone takes a very long time to " +
-                "reach it. This is a learning tool, not income.",
+            "\nHow it works: the app submits valid RandomX shares to the selected pool. " +
+                "The pool calculates your balance and handles payouts under its own current rules. " +
+                "This app does not hold funds or initiate withdrawals.",
             12f, textDim))
 
         minePage = ScrollView(this).apply {
@@ -384,7 +415,7 @@ class MainActivity : Activity() {
         updateWalletSummary()
 
         MinerLog.listener = { snapshot -> runOnUiThread { showLog(snapshot) } }
-        MinerLog.log("XMR Forge v0.2.3 opened")
+        MinerLog.log("XMR Forge v0.2.5 opened; worker limit=$safeMaxThreads")
         MinerLog.log(MinerLog.deviceInfo() +
             String.format(Locale.US, ", RAM: %.1f GB", totalRamGb))
         RandomXBridge.loadError?.let { MinerLog.log("ERROR: $it") }
@@ -397,6 +428,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
         if (::miningAnimation.isInitialized) miningAnimation.active = false
     }
 
@@ -405,6 +437,10 @@ class MainActivity : Activity() {
         if (::miningAnimation.isInitialized &&
             ::minePage.isInitialized && minePage.visibility == View.VISIBLE) {
             miningAnimation.active = true
+        }
+        if (::walletPage.isInitialized && walletPage.visibility == View.VISIBLE) {
+            walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
+            walletRefreshHandler.post(walletRefreshRunnable)
         }
     }
 
@@ -437,14 +473,22 @@ class MainActivity : Activity() {
         startButton.alpha = if (stats.running) 0.45f else 1f
         stopButton.isEnabled = stats.running
         stopButton.alpha = if (stats.running) 1f else 0.45f
-        if (stats.running) {
-            statusPill.text = "MINING"
-            statusPill.setTextColor(green)
-            statusDot.setIconColor(green)
-        } else {
-            statusPill.text = "STOPPED"
-            statusPill.setTextColor(textDim)
-            statusDot.setIconColor(textDim)
+        when {
+            stats.connected -> {
+                statusPill.text = "MINING"
+                statusPill.setTextColor(green)
+                statusDot.setIconColor(green)
+            }
+            stats.running -> {
+                statusPill.text = "CONNECTING"
+                statusPill.setTextColor(Color.rgb(210, 153, 34))
+                statusDot.setIconColor(Color.rgb(210, 153, 34))
+            }
+            else -> {
+                statusPill.text = "STOPPED"
+                statusPill.setTextColor(textDim)
+                statusDot.setIconColor(textDim)
+            }
         }
     }
 
@@ -474,7 +518,14 @@ class MainActivity : Activity() {
         walletTabButton.setCompoundDrawables(
             iconDrawable(LineIcon.WALLET, if (wallet) Color.WHITE else textDim), null, null, null)
         if (::miningAnimation.isInitialized) miningAnimation.active = !wallet
-        if (wallet) updateMinWithdraw()
+        if (wallet) {
+            updateMinWithdraw()
+            refreshKryptexBalance()
+            walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
+            walletRefreshHandler.postDelayed(walletRefreshRunnable, 60_000L)
+        } else {
+            walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
+        }
     }
 
     private fun updateWalletSummary() {
@@ -490,8 +541,8 @@ class MainActivity : Activity() {
         if (!::minWithdrawView.isInitialized || !::poolSpinner.isInitialized) return
         val pool = Pool.ALL[poolSpinner.selectedItemPosition]
         minWithdrawView.text = when (pool.name) {
-            "SupportXMR" -> "Minimum withdraw: ~0.01 XMR (SupportXMR pool minimum)"
-            else -> "Minimum withdraw: set by the ${pool.name} pool — check the pool website"
+            "Kryptex Singapore" -> "Kryptex payout threshold will be read from the pool API below."
+            else -> "${pool.name}: payout threshold, fees and schedule are controlled by the pool."
         }
     }
 
@@ -506,16 +557,22 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0)
         })
 
-        // Balance card
+        // Pool balance is deliberately not fabricated: it is held and calculated by the pool.
         val balanceCard = cardLayout().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        balanceCard.addView(text("TOTAL MINED", 11f, textDim, bold = true).apply { gravity = Gravity.CENTER })
-        balanceCard.addView(text("0.00000000 XMR", 34f, textMain, bold = true).apply {
+        balanceCard.addView(text("POOL-REPORTED BALANCE", 11f, textDim, bold = true).apply {
+            gravity = Gravity.CENTER
+        })
+        balanceCard.addView(text("Pool balance is not loaded yet", 20f, textMain, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
         })
-        balanceCard.addView(text(
-            "Estimated on this device. Your real balance is held by the pool — " +
-                "check it on the pool website with your address.",
-            12f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(6), dp(8), 0) })
+        poolApiStatusView = text("Live API: not checked", 12f, textDim).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+        }
+        balanceCard.addView(poolApiStatusView)
+        poolApiDataView = text(
+            "Live balance is available in-app for Kryptex only. Other pools are not queried.",
+            13f, textDim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), 0) }
+        balanceCard.addView(poolApiDataView)
         walletSharesView = text("Accepted shares this session: 0", 13f, textDim).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         }
@@ -524,7 +581,50 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         }
         balanceCard.addView(minWithdrawView)
+        balanceCard.addView(Button(this).apply {
+            text = "Refresh pool data"
+            textSize = 14f; setTextColor(Color.WHITE)
+            background = rounded(accent, accent, 12)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+            setOnClickListener { refreshKryptexBalance(force = true) }
+        })
         page.addView(balanceCard)
+
+        page.addView(Button(this).apply {
+            text = "Open selected pool dashboard"
+            textSize = 15f; setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(accent, accent, 14)
+            setPadding(0, dp(12), 0, dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+            setOnClickListener {
+                val wallet = walletInput.text.toString().trim()
+                if (!MoneroAddress.isValid(wallet)) {
+                    Toast.makeText(this@MainActivity, "Save a valid Monero address first", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val pool = Pool.ALL[poolSpinner.selectedItemPosition]
+                val url = when (pool.name) {
+                    "SupportXMR" -> "https://www.supportxmr.com/"
+                    "Nanopool Asia", "Nanopool EU" -> "https://xmr.nanopool.org/"
+                    else -> "https://pool.kryptex.com/xmr"
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    Toast.makeText(this@MainActivity,
+                        "Search your saved wallet address on the pool site",
+                        Toast.LENGTH_LONG).show()
+                } catch (e: Throwable) {
+                    Toast.makeText(this@MainActivity, "Could not open pool website: ${e.message}",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        })
 
         // Address card
         val addressCard = cardLayout()
@@ -578,6 +678,7 @@ class MainActivity : Activity() {
                 walletStatusView.setCompoundDrawables(
                     iconDrawable(LineIcon.CHECK, green, 15), null, null, null)
                 updateWalletSummary()
+                refreshKryptexBalance(force = true)
                 MinerLog.log("Wallet address saved from Wallet tab")
             }
         })
@@ -600,15 +701,85 @@ class MainActivity : Activity() {
         page.addView(addressCard)
 
         page.addView(text(
-            "\nFor education and learning only. A phone earns almost nothing and reaching the " +
-                "pool minimum withdraw can take a very long time. Only ever enter your public " +
-                "wallet address — never a seed phrase or private key.",
+            "\nWithdrawals are not initiated by this app. Pools pay according to their own " +
+                "current payout conditions; thresholds, timing and fees vary and can change. " +
+                "Only enter your public wallet address — never a seed phrase or private key.",
             12f, textDim))
 
         return ScrollView(this).apply {
             setBackgroundColor(bg)
             addView(page)
         }
+    }
+
+    private fun refreshKryptexBalance(force: Boolean = false) {
+        if (!::walletInput.isInitialized || !::poolSpinner.isInitialized || !::poolApiStatusView.isInitialized) return
+        val selected = Pool.ALL.getOrNull(poolSpinner.selectedItemPosition) ?: return
+        if (selected.name != "Kryptex Singapore") {
+            poolApiGeneration++
+            poolApiLoading = false
+            poolApiStatusView.text = "Live API disabled for ${selected.name}"
+            poolApiDataView.text = "No balance is requested or inferred for this pool. Open its official dashboard for account data."
+            return
+        }
+        val wallet = walletInput.text.toString().trim()
+        if (!MoneroAddress.isValid(wallet)) {
+            poolApiGeneration++
+            poolApiLoading = false
+            poolApiStatusView.text = "Enter and save a valid Monero address to load Kryptex data."
+            poolApiDataView.text = "No wallet balance available."
+            return
+        }
+        val mining = AndroidMiningService.lastStats
+        if (mining.running && mining.connected && mining.poolName != "Kryptex Singapore") {
+            poolApiGeneration++
+            poolApiLoading = false
+            poolApiStatusView.text = "Pool mismatch: connected to ${mining.poolName}"
+            poolApiDataView.text = "Kryptex data is hidden while mining is connected to another pool. This prevents showing a balance for the wrong pool."
+            return
+        }
+        if (poolApiLoading) return
+        poolApiLoading = true
+        val generation = ++poolApiGeneration
+        poolApiStatusView.text = "Connecting to Kryptex public API…"
+        Thread {
+            val result = try { KryptexApiClient.fetch(wallet) } catch (e: Throwable) {
+                KryptexApiClient.Result(error = e.message ?: e.javaClass.simpleName)
+            }
+            runOnUiThread {
+                if (generation != poolApiGeneration || isFinishing) return@runOnUiThread
+                poolApiLoading = false
+                if (result.error != null) {
+                    poolApiStatusView.text = "API unavailable: ${result.error}"
+                    return@runOnUiThread
+                }
+                val fetched = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date(result.fetchedAt))
+                poolApiStatusView.text = "Kryptex API updated at $fetched · refreshes every 60 sec"
+                val lines = mutableListOf<String>()
+                result.confirmed?.let { lines.add("Confirmed: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.unconfirmed?.let { lines.add("Unconfirmed: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.total?.let { lines.add("Pool total: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.paid?.let { lines.add("Paid total: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.unpaid?.let { lines.add("Unpaid: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                result.threshold?.let { lines.add("Payout threshold: ${String.format(Locale.US, "%.8f", it)} XMR") }
+                if (result.payouts.isNotEmpty()) {
+                    lines.add("")
+                    lines.add("Recent payouts:")
+                    result.payouts.take(5).forEach { payout ->
+                        lines.add("${payout.date} · ${String.format(Locale.US, "%.8f", payout.amount)} XMR · ${payout.status}${if (payout.txid.isNotBlank()) " · ${payout.txid.take(12)}…" else ""}")
+                    }
+                }
+                poolApiDataView.text = if (lines.isEmpty()) "Kryptex API responded, but no recognized balance fields were returned. No amount is estimated." else lines.joinToString("\n")
+                if (result.statsError != null) poolApiStatusView.text = poolApiStatusView.text.toString() + " · payout stats unavailable"
+                if (result.payoutsError != null) poolApiStatusView.text = poolApiStatusView.text.toString() + " · payout list unavailable"
+            }
+        }.start()
+    }
+
+    override fun onDestroy() {
+        walletRefreshHandler.removeCallbacks(walletRefreshRunnable)
+        poolApiGeneration++
+        super.onDestroy()
     }
 
     private fun onStartTapped() {
@@ -639,6 +810,19 @@ class MainActivity : Activity() {
             MinerLog.log("Start error: ${e.javaClass.simpleName}: ${e.message}")
             statusView.text = "Status: error - ${e.message} (see log)"
         }
+    }
+
+    /**
+     * RandomX light mode shares a 256 MiB cache; each worker also needs a
+     * substantial scratchpad. Reserve memory for Android/UI and cap at 8.
+     * This is a conservative estimate, not a guarantee against OOM.
+     */
+    private fun workerLimit(cores: Int, availableBytes: Long): Int {
+        val reserve = 512L * 1024L * 1024L
+        val estimatedPerWorker = 320L * 1024L * 1024L
+        val memoryWorkers = ((availableBytes - reserve).coerceAtLeast(0L) / estimatedPerWorker)
+            .toInt().coerceAtLeast(1)
+        return minOf(cores.coerceAtLeast(1), memoryWorkers, 8).coerceAtLeast(1)
     }
 
     private fun showPendingCrash() {

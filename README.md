@@ -2,9 +2,17 @@
 
 Open-source, native-first Monero mining platform for Android, Windows and Linux.
 
-> **Current status: working Android miner (v0.2.3), education-first.** The Android app does real Monero pool mining: RandomX light mode (vendored RandomX 1.2.1) + stratum client, wallet validation, pool selection (SupportXMR / Nanopool), thread control, live hashrate and accepted/rejected shares, foreground service with thermal auto-stop, in-app log console and crash-report capture (v0.2.3 replaces all emoji with clean vector line icons; v0.2.2 added a two-tab Mine/Wallet UI with an all-English interface; v0.2.1 fixed an Android 9 start crash). Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet.
+> **Current status: Android miner source updated to v0.3.0; CI and real-device verification are still required.** The Android app uses RandomX light mode (vendored RandomX 1.2.1) and a Kotlin Stratum client. v0.2.5 adds RAM-aware worker limits and the XMR Forge mining emblem; v0.2.4 added explicit direct sockets (no system proxy), Nanopool TLS endpoints, sequential pool failover, session-aware reconnect workers, and a worker cap estimated from currently available RAM, reserving 512 MiB for Android/apps and budgeting about 320 MiB per worker (maximum 8). Mining starts only after an explicit tap with your own public wallet address — no hidden mining, no default wallet. Do not treat a successful build or a “connected” label as proof of accepted shares; verify accepted shares on the selected pool. The Android Wallet tab now has a read-only Kryptex XMR API integration for confirmed/unconfirmed balance, paid/unpaid totals, payout threshold and recent payouts. API refreshes on demand and every 60 seconds while the Wallet tab is visible. The app checks the actual connected pool and suppresses Kryptex figures if mining is connected elsewhere. SupportXMR and Nanopool remain dashboard-only until their own API response schemas are verified.
 >
-> **Honest expectations:** a low-end phone does roughly 20–200 H/s and earns almost nothing (pool payout minimums can take months/years). This project exists to learn how RandomX, stratum and pool mining actually work — building in public, real numbers, honest failures.
+> **Honest expectations:** hashrate and payout depend on the exact CPU, device cooling, worker count, pool scheme, network difficulty and fees. Do not rely on generic phone hashrate or earnings estimates. This project exists to learn how RandomX, stratum and pool mining actually work — building in public, real numbers, honest failures.
+
+## Wallet API scope
+
+- Kryptex only: `GET /xmr/api/v1/miner/balance/{address}`, `GET /xmr/api/v1/miner/payouts/{address}/stats`, and `GET /xmr/api/v1/miner/payouts/{address}`.
+- Public, read-only endpoints; no API key, seed phrase, or private key is requested.
+- Missing API fields remain unavailable; the app does not invent totals. A payout-history failure does not erase a successfully fetched balance.
+- The UI refreshes when opened, when the address/pool changes, manually, and every 60 seconds while visible.
+- Live figures are hidden if the miner reports a different active pool. Other pools are not queried by this adapter.
 
 ## Project principles
 
@@ -52,9 +60,13 @@ Rust workspace tests:
 cargo test --workspace --manifest-path native/Cargo.toml
 ```
 
-## Safety integration status
+## Android mining and safety status
 
-The Android service samples system CPU and Android thermal telemetry, then passes the sample through the Rust `ResourceGuard` via JNI. This is policy evaluation only: it does not throttle CPU, launch a miner, or stop a miner process. The current service has no miner to control. Android versions without a supported thermal signal (including Android 9) return a STOP decision. Missing JNI libraries also return STOP.
+The Android foreground service starts the Kotlin `MinerEngine` only after an explicit user action. The engine opens pool sockets directly, uses the JNI RandomX light-mode implementation, and reports connection state separately from mining state. The service estimates a worker cap from currently available RAM, reserves 512 MiB for Android/apps, budgets about 320 MiB per worker, and caps at 8 workers. This is a conservative heuristic, not a guarantee against native allocation failure.
+
+Android 10+ devices may expose the platform thermal-status API. Android 9 does not; v0.2.4 therefore also reads the sticky battery-temperature broadcast and stops at 45 C when that reading is available. Battery temperature is only a conservative proxy, not CPU junction temperature. If the device does not expose it, the user must monitor heat and stop manually. The separate Rust `ResourceGuard` contracts are not yet the enforcement path for this Kotlin miner.
+
+Pool endpoints are provider-controlled and may change. Nanopool's published XMR endpoints are TCP 10300 and TLS 10343; its published requirements list 8 GB RAM, so low-memory phones may not be suitable even though this app uses RandomX light mode. Kryptex publishes a Singapore endpoint; availability and account/payout terms should be checked with the provider.
 
 ## Roadmap
 

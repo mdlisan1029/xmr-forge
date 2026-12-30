@@ -46,6 +46,7 @@ class NativeResourceGuardInstrumentedTest {
         val sample = AndroidResourceSample(
             cpuPercent = 20.0f,
             thermalStatus = AndroidThermalStatus.Normal,
+            batteryTempC = null,
         )
 
         assertEquals(
@@ -59,6 +60,7 @@ class NativeResourceGuardInstrumentedTest {
         val sample = AndroidResourceSample(
             cpuPercent = 20.0f,
             thermalStatus = AndroidThermalStatus.Serious,
+            batteryTempC = null,
         )
 
         assertEquals(
@@ -72,6 +74,7 @@ class NativeResourceGuardInstrumentedTest {
         val sample = AndroidResourceSample(
             cpuPercent = 20.0f,
             thermalStatus = AndroidThermalStatus.Unknown,
+            batteryTempC = null,
         )
 
         assertEquals(
@@ -85,6 +88,7 @@ class NativeResourceGuardInstrumentedTest {
         val sample = AndroidResourceSample(
             cpuPercent = null,
             thermalStatus = AndroidThermalStatus.Normal,
+            batteryTempC = null,
         )
 
         assertEquals(

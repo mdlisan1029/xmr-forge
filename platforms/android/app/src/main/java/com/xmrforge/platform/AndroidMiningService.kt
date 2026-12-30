@@ -1,5 +1,6 @@
 package com.xmrforge.platform
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -47,16 +48,42 @@ class AndroidMiningService : Service() {
             ACTION_START -> {
                 val wallet = intent.getStringExtra(EXTRA_WALLET).orEmpty()
                 val poolName = intent.getStringExtra(EXTRA_POOL).orEmpty()
-                val threads = intent.getIntExtra(EXTRA_THREADS, 2).coerceIn(1, 8)
+                val requestedThreads = intent.getIntExtra(EXTRA_THREADS, 1).coerceIn(1, 8)
+                val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val memoryInfo = ActivityManager.MemoryInfo()
+                activityManager.getMemoryInfo(memoryInfo)
+                // RandomX light mode shares a 256 MiB cache; each VM also has
+                // a large scratchpad. Base the cap on currently available RAM,
+                // reserve 512 MiB for Android/apps, and cap at 8 workers.
+                // This is a conservative estimate; native allocations can still fail.
+                val reserveBytes = 512L * 1024L * 1024L
+                val estimatedPerWorkerBytes = 320L * 1024L * 1024L
+                val memoryWorkers = ((memoryInfo.availMem - reserveBytes).coerceAtLeast(0L) /
+                    estimatedPerWorkerBytes).toInt().coerceAtLeast(1)
+                val maxThreads = minOf(Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+                    memoryWorkers, 8).coerceAtLeast(1)
+                val threads = requestedThreads.coerceIn(1, maxThreads)
+                if (threads != requestedThreads) {
+                    MinerLog.log("Worker count limited to " + threads + " for available-RAM safety (requested " + requestedThreads + "; available=" + (memoryInfo.availMem / (1024 * 1024)) + " MiB; cap=" + maxThreads + ")")
+                }
                 val pool = Pool.ALL.firstOrNull { it.name == poolName } ?: Pool.SUPPORTXMR
                 startForegroundNotification("Starting miner…")
+                // A repeated Start must release the previous engine, wake lock,
+                // and telemetry listener before replacing them.
+                val previousEngine = engine
+                engine = null
+                try { previousEngine?.stop() } catch (_: Throwable) {}
+                try { wakeLock?.release() } catch (_: Throwable) {}
+                wakeLock = null
+                val previousTelemetry = telemetry
+                telemetry = null
+                try { previousTelemetry?.close() } catch (_: Throwable) {}
                 telemetry = try { AndroidResourceTelemetry(this) } catch (e: Throwable) {
                     MinerLog.log("Thermal telemetry unavailable: ${e.javaClass.simpleName}: ${e.message}")
                     null
                 }
                 MinerLog.log("Mining service started ($threads thread(s), pool ${pool.name})")
                 MinerLog.log(MinerLog.deviceInfo())
-                try { engine?.stop() } catch (_: Throwable) {}
                 engine = MinerEngine(wallet, pool, threads) { stats ->
                     lastStats = stats
                     statsListener?.invoke(stats)
@@ -74,19 +101,39 @@ class AndroidMiningService : Service() {
     }
 
     private fun checkThermal() {
-        val status = telemetry?.sample()?.thermalStatus ?: return
-        if (status == AndroidThermalStatus.Critical || status == AndroidThermalStatus.Shutdown) {
+        val sample = telemetry?.sample() ?: return
+        val status = sample.thermalStatus
+        val batteryTemp = sample.batteryTempC
+        val platformCritical =
+            status == AndroidThermalStatus.Critical || status == AndroidThermalStatus.Shutdown
+        // Battery temperature is only a fallback proxy for device heat, not
+        // the CPU junction temperature. Stop conservatively at 45 C.
+        val batteryHot = batteryTemp != null && batteryTemp >= 45.0f
+        if (platformCritical || batteryHot) {
+            val reason = if (platformCritical) {
+                "thermal status $status"
+            } else {
+                "battery temperature %.1f C".format(Locale.US, batteryTemp)
+            }
+            MinerLog.log("Safety stop: $reason")
             stopMining()
-            lastStats = MiningStats(status = "Stopped: device too hot ($status). Let it cool down.")
+            lastStats = MiningStats(status = "Stopped: device too hot ($reason). Let it cool down.")
             statsListener?.invoke(lastStats)
             stopSelf()
         }
     }
 
     private fun stopMining() {
-        try { engine?.stop() } catch (_: Throwable) {}; engine = null
+        // Clear callbacks' dependencies before stopping the engine: stop()
+        // emits one final stats update, which must not re-enter this method.
+        val activeEngine = engine
+        engine = null
+        val activeTelemetry = telemetry
+        telemetry = null
+        try { activeEngine?.stop() } catch (_: Throwable) {}
         try { wakeLock?.release() } catch (_: Exception) {}
         wakeLock = null
+        try { activeTelemetry?.close() } catch (_: Throwable) {}
         lastStats = MiningStats(status = "Stopped")
         statsListener?.invoke(lastStats)
     }
@@ -131,7 +178,7 @@ class AndroidMiningService : Service() {
             .setContentTitle("XMR Forge — mining")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(com.xmrforge.R.drawable.ic_xmr_forge)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stopIntent)
             .setOngoing(true)
